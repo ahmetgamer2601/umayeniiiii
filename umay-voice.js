@@ -32,7 +32,7 @@
     V.loading = true; status();
     // Önce gereken tüm dosyalar var mı bak; eksik varsa adını ekranda göster (telefonda konsol olmadığı için).
     const NEED = ['models/manifest.json', 'models/text.int8.onnx', 'models/cond.int8.onnx', 'models/flow.int8.onnx', 'models/vocoder.int8.onnx',
-      'assets/frontend-data.json.gz', 'vendor/ort/ort.wasm.min.mjs', 'vendor/ort/ort-wasm-simd-threaded.mjs', 'vendor/ort/ort-wasm-simd-threaded.wasm'];
+      'assets/frontend-data.json.gz'];
     Promise.all(NEED.map((f) => fetch('antalia/' + f, { method: 'HEAD', cache: 'no-store' })
       .then((r) => (r.ok ? null : f + ' (' + r.status + ')')).catch(() => f + ' (erişilemedi)')))
       .then((res) => {
@@ -61,7 +61,7 @@
         else if (m.type === 'done') { cur.done = true; remember(cur); checkEnd(cur); }
       }
     };
-    worker.postMessage({ type: 'init', backend: 'wasm', threads: 0, precision: 'int8' });
+    worker.postMessage({ type: 'init', backend: 'wasm', threads: 1, precision: 'int8', ortMode: 'legacy' });
   }
 
   function schedule(audio) {

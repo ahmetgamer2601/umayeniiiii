@@ -37,16 +37,42 @@ async function fetchWithProgress(urls, onProgress) {
   }));
 }
 
-async function init({ backend = "wasm", threads = 0, precision = "mixed" }) {
+// UMAY: eski ONNX Runtime Web (1.16.3, tek iş parçacıklı). Yeni sürümler paylaşımlı bellek isteyip iPhone Safari'de
+// "Out of memory" veriyor; nesne algılama da aynı sebeple 1.16 kullanıyor. Önce yerel kopya (antalia/vendor/ort16/,
+// APK'da çevrimdışı için), yoksa CDN. Modül worker'da importScripts olmadığı için kod fetch ile alınıp çalıştırılır.
+async function loadLegacyOrt() {
+  const bases = [new URL("vendor/ort16/", BASE).href, "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.16.3/dist/"];
+  const errs = [];
+  for (const base of bases) {
+    try {
+      const res = await fetch(base + "ort.min.js");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      (0, eval)(await res.text());
+      if (!self.ort) throw new Error("ort tanımlanmadı");
+      self.ort.env.wasm.wasmPaths = base;
+      self.ort.env.wasm.proxy = false;
+      self.ort.env.wasm.numThreads = 1;
+      return self.ort;
+    } catch (e) { errs.push(`${base}: ${e.message || e}`); }
+  }
+  throw new Error("ONNX Runtime yüklenemedi (" + errs.join(" | ") + ")");
+}
+
+async function init({ backend = "wasm", threads = 0, precision = "mixed", ortMode = "modern" }) {
   const t0 = performance.now();
   manifest = await (await fetch(new URL("models/manifest.json", BASE), { cache: "no-cache" })).json();
-  const useGpu = backend === "webgpu";
-  const ort = await import(useGpu ? "../vendor/ort/ort.webgpu.min.mjs" : "../vendor/ort/ort.wasm.min.mjs");
-  ort.env.wasm.wasmPaths = new URL("vendor/ort/", BASE).href;
-  // threads need SharedArrayBuffer, i.e. a cross-origin isolated page. Half the cores, at most 4: on a
-  // 10-core M5, 1/2/4/6/8 threads gave 27/41/46/50/41x real time, and phones mix fast and slow cores.
-  const cores = self.crossOriginIsolated ? navigator.hardwareConcurrency || 1 : 1;
-  ort.env.wasm.numThreads = threads ? Math.min(threads, cores) : Math.max(1, Math.min(4, Math.floor(cores / 2)));
+  const legacy = ortMode === "legacy";
+  const useGpu = !legacy && backend === "webgpu";
+  let ort;
+  if (legacy) ort = await loadLegacyOrt();
+  else {
+    ort = await import(useGpu ? "../vendor/ort/ort.webgpu.min.mjs" : "../vendor/ort/ort.wasm.min.mjs");
+    ort.env.wasm.wasmPaths = new URL("vendor/ort/", BASE).href;
+    // threads need SharedArrayBuffer, i.e. a cross-origin isolated page. Half the cores, at most 4: on a
+    // 10-core M5, 1/2/4/6/8 threads gave 27/41/46/50/41x real time, and phones mix fast and slow cores.
+    const cores = self.crossOriginIsolated ? navigator.hardwareConcurrency || 1 : 1;
+    ort.env.wasm.numThreads = threads ? Math.min(threads, cores) : Math.max(1, Math.min(4, Math.floor(cores / 2)));
+  }
   if (!PRECISIONS[precision]) precision = "mixed";
   // ?v=<sha256 prefix>: new weights get new URLs, so the service worker's cache-first copy is never stale
   const files = ["text", "cond", "flow", "vocoder"].map((k) => {
