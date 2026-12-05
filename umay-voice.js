@@ -30,6 +30,19 @@
     if (cb) onStatus = cb;
     if (V.loading || V.ready || V.failed) { status(); return; }
     V.loading = true; status();
+    // Önce gereken tüm dosyalar var mı bak; eksik varsa adını ekranda göster (telefonda konsol olmadığı için).
+    const NEED = ['models/manifest.json', 'models/text.int8.onnx', 'models/cond.int8.onnx', 'models/flow.int8.onnx', 'models/vocoder.int8.onnx',
+      'assets/frontend-data.json.gz', 'vendor/ort/ort.wasm.min.mjs', 'vendor/ort/ort-wasm-simd-threaded.mjs', 'vendor/ort/ort-wasm-simd-threaded.wasm'];
+    Promise.all(NEED.map((f) => fetch('antalia/' + f, { method: 'HEAD', cache: 'no-store' })
+      .then((r) => (r.ok ? null : f + ' (' + r.status + ')')).catch(() => f + ' (erişilemedi)')))
+      .then((res) => {
+        const missing = res.filter(Boolean);
+        if (missing.length) { fail('Eksik dosya: ' + missing.join(', ')); return; }
+        startWorker();
+      });
+  };
+
+  function startWorker() {
     try { worker = new Worker(WORKER_URL, { type: 'module' }); }
     catch (e) { fail('worker: ' + (e && e.message || e)); return; }
     worker.onerror = (ev) => { fail('worker yüklenemedi' + (ev && ev.message ? ': ' + ev.message : '')); };
@@ -49,7 +62,7 @@
       }
     };
     worker.postMessage({ type: 'init', backend: 'wasm', threads: 0, precision: 'int8' });
-  };
+  }
 
   function schedule(audio) {
     const c = audioCtx(); if (!c || !cur) return;

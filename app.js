@@ -46,7 +46,7 @@
   function voiceStatus() {
     const V = window.UmayVoice; if (!el.sVoice) return;
     if (!V || !S.natural) { el.sVoice.textContent = 'ses: telefon'; return; }
-    if (V.failed) el.sVoice.textContent = 'ses: telefon (doğal ses yok)';
+    if (V.failed) el.sVoice.textContent = 'ses: telefon (doğal ses yok' + (V.reason ? ': ' + String(V.reason).slice(0, 160) : '') + ')';
     else if (V.ready) el.sVoice.textContent = 'ses: doğal';
     else if (V.loading) el.sVoice.textContent = 'ses: doğal yükleniyor %' + Math.round(V.progress * 100);
     else el.sVoice.textContent = 'ses: telefon';
