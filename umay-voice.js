@@ -1,0 +1,100 @@
+/* UMAY doğal ses: Antalia-2 Mini (çevrimdışı, cihazda çalışır). Model antalia/ klasöründe, bir Web Worker içinde
+   çalışır; bu dosya sadece onu yükler, cümleleri sıraya koyar, sesi çalar ve son söylenenleri önbellekte tutar.
+   Yüklenemezse ya da hata verirse UmayVoice.ready false kalır / failed true olur; app.js telefonun kendi sesine düşer. */
+(function () {
+  'use strict';
+  const SR = 48000, WORKER_URL = 'antalia/js/worker.js';
+  const V = { ready: false, failed: false, loading: false, progress: 0, enabled: true, reason: '' };
+  let worker = null, ctx = null, nextTime = 0, sources = [], cur = null, nextId = 1, errs = 0, onStatus = null;
+  const cache = new Map();           // metin -> [Float32Array ...]  (en son kullanılan sonda)
+  const CACHE_MAX = 24, CACHE_MAX_SEC = 6;
+
+  function status() { if (onStatus) { try { onStatus(V); } catch (e) {} } }
+  function fail(why) { V.failed = true; V.ready = false; V.loading = false; V.reason = String(why || ''); status(); }
+
+  function audioCtx() {
+    if (!ctx) {
+      try { ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR, latencyHint: 'interactive' }); }
+      catch (e) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e2) { return null; } }
+    }
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+    return ctx;
+  }
+  /* Kullanıcı dokunuşunun içinde çağır (iOS/Android ses kilidi). */
+  V.unlock = function () {
+    const c = audioCtx(); if (!c) return;
+    try { const b = c.createBuffer(1, 1, SR), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } catch (e) {}
+  };
+
+  V.load = function (cb) {
+    if (cb) onStatus = cb;
+    if (V.loading || V.ready || V.failed) { status(); return; }
+    V.loading = true; status();
+    try { worker = new Worker(WORKER_URL, { type: 'module' }); }
+    catch (e) { fail('worker: ' + (e && e.message || e)); return; }
+    worker.onerror = (ev) => { fail('worker yüklenemedi' + (ev && ev.message ? ': ' + ev.message : '')); };
+    worker.onmessage = (ev) => {
+      const m = ev.data;
+      if (m.type === 'progress') { V.progress = m.total ? Math.min(1, m.loaded / m.total) : 0; status(); }
+      else if (m.type === 'ready') { V.ready = true; V.loading = false; status(); }
+      else if (m.type === 'error') {
+        if (m.id === undefined) { fail(m.message); return; }          // başlatma hatası
+        errs++;
+        if (cur && cur.id === m.id) { cur.done = true; checkEnd(cur); }
+        if (errs >= 3) fail('üretim hataları: ' + m.message);
+      }
+      else if (cur && m.id === cur.id) {
+        if (m.type === 'chunk') { cur.chunks.push(m.audio); schedule(m.audio); }
+        else if (m.type === 'done') { cur.done = true; remember(cur); checkEnd(cur); }
+      }
+    };
+    worker.postMessage({ type: 'init', backend: 'wasm', threads: 0, precision: 'int8' });
+  };
+
+  function schedule(audio) {
+    const c = audioCtx(); if (!c || !cur) return;
+    const u = cur, buf = c.createBuffer(1, audio.length, SR);
+    buf.copyToChannel(audio, 0);
+    const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
+    if (!u.started) { nextTime = c.currentTime + 0.01; u.started = true; }
+    const at = Math.max(nextTime, c.currentTime + 0.005);
+    src.start(at); nextTime = at + buf.duration;
+    u.scheduled++; sources.push(src);
+    src.onended = () => { u.ended++; checkEnd(u); };
+  }
+  function checkEnd(u) {
+    if (cur !== u || !u.done || u.ended < u.scheduled) return;
+    const cb = u.onend; cur = null; sources = [];
+    if (cb) { try { cb(); } catch (e) {} }
+  }
+  function remember(u) {
+    if (u.fromCache || !u.chunks.length) return;
+    const sec = u.chunks.reduce((a, c) => a + c.length, 0) / SR;
+    if (sec > CACHE_MAX_SEC) return;
+    cache.delete(u.key); cache.set(u.key, u.chunks);
+    while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+  }
+
+  /* Cümleyi seslendir. Kabul edilirse true döner (onend bittiğinde çağrılır); false ise çağıran başka ses kullanmalı. */
+  V.speak = function (text, onend) {
+    if (!V.enabled || !V.ready || V.failed) return false;
+    const c = audioCtx(); if (!c) return false;
+    V.stop();
+    text = String(text || '').trim(); if (!text) return false;
+    if (!/[.!?]$/.test(text)) text += '.';
+    const u = cur = { id: nextId++, onend, chunks: [], done: false, started: false, scheduled: 0, ended: 0, key: text, fromCache: false };
+    const hit = cache.get(text);
+    if (hit) { cache.delete(text); cache.set(text, hit); u.fromCache = true; hit.forEach(schedule); u.done = true; checkEnd(u); return true; }
+    worker.postMessage({ type: 'synth', id: u.id, text, seed: 0 });
+    return true;
+  };
+  /* Çalanı kes (onend çağrılmaz; çağıran durumu kendisi sıfırlar). */
+  V.stop = function () {
+    for (const s of sources) { s.onended = null; try { s.stop(); } catch (e) {} }
+    sources = []; cur = null; nextTime = 0;
+  };
+  V.speaking = function () { return !!cur; };
+  V.cacheSize = function () { return cache.size; };
+
+  window.UmayVoice = V;
+})();

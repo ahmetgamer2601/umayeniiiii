@@ -1,0 +1,16 @@
+UMAY doğal ses (Antalia-2 Mini) - gerekli dosyalar
+
+Bu klasörde hazır olanlar:  js/  models/ (int8)  assets/frontend-data.json.gz
+
+SİZİN EKLEMENİZ GEREKENLER (huggingface.co/spaces/cloud0day3/antalia-mini  ->  Files):
+  vendor/ort/ klasörüne şu 3 dosyayı koyun (Space'teki vendor/ort içinden indirin):
+     ort.wasm.min.mjs
+     ort-wasm-simd-threaded.mjs
+     ort-wasm-simd-threaded.wasm      (yaklaşık 14 MB)
+  Ayrıca Space'ten LICENSE (vendor/ort içindekiler dahil) ve NOTICE.txt dosyalarını bu klasöre kopyalayın
+  (Apache-2.0 gereği lisans ve bildirimlerin dağıtımla birlikte durması gerekir).
+
+Bu dosyalar yoksa uygulama bozulmaz: doğal ses yüklenemez ve telefonun kendi sesi kullanılır.
+
+Not: README'ye göre ses sentetik bir erkek sesidir. Uygulamanın tanıtım/hakkında bölümünde
+"Yapay zekâ ile üretilmiş ses" diye belirtin.
