@@ -4,7 +4,8 @@ const p = 'android/app/src/main/AndroidManifest.xml';
 let m = readFileSync(p, 'utf8');
 const perms = [
   'android.permission.CAMERA', 'android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS', 'android.permission.VIBRATE',
-  'android.permission.READ_CONTACTS', 'android.permission.CALL_PHONE', 'android.permission.SEND_SMS', 'com.android.alarm.permission.SET_ALARM'
+  'android.permission.READ_CONTACTS', 'android.permission.CALL_PHONE', 'android.permission.SEND_SMS', 'com.android.alarm.permission.SET_ALARM',
+  'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_CAMERA', 'android.permission.POST_NOTIFICATIONS', 'android.permission.WAKE_LOCK'
 ];
 let add = '';
 for (const perm of perms) if (!m.includes(perm)) add += `    <uses-permission android:name="${perm}" />\n`;
@@ -14,9 +15,11 @@ if (!m.includes('android.hardware.telephony')) add += '    <uses-feature android
 if (!m.includes('<queries>')) add += `    <queries>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 `;
 if (add) m = m.replace('</manifest>', add + '</manifest>');
+if (!m.includes('.UmayService')) m = m.replace('</application>', '    <service android:name=".UmayService" android:exported="false" android:foregroundServiceType="camera" />\n    </application>');
 if (!m.includes('android:screenOrientation')) m = m.replace('<activity', '<activity\n            android:screenOrientation="portrait"');
 writeFileSync(p, m);
 console.log('AndroidManifest güncellendi');
@@ -25,4 +28,25 @@ const dir = 'android/app/src/main/java/com/umay/gozluk';
 if (!existsSync(dir)) throw new Error('Java klasörü yok: ' + dir + ' (appId com.umay.gozluk olmalı)');
 copyFileSync('native/UmayNativePlugin.java', dir + '/UmayNativePlugin.java');
 copyFileSync('native/MainActivity.java', dir + '/MainActivity.java');
+for (const f of ['UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
 console.log('Yerel eklenti kopyalandı');
+
+// Gradle: ONNX Runtime, CameraX, servis yaşam döngüsü; ONNX Runtime en az Android 7 (API 24) ister
+const gv = 'android/variables.gradle';
+let v = readFileSync(gv, 'utf8');
+v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 24');
+writeFileSync(gv, v);
+const gp = 'android/app/build.gradle';
+let g = readFileSync(gp, 'utf8');
+if (!g.includes('onnxruntime-android')) {
+  const deps = `dependencies {
+    implementation "com.microsoft.onnxruntime:onnxruntime-android:1.16.3"
+    implementation "androidx.camera:camera-core:1.3.4"
+    implementation "androidx.camera:camera-camera2:1.3.4"
+    implementation "androidx.camera:camera-lifecycle:1.3.4"
+    implementation "androidx.lifecycle:lifecycle-service:2.7.0"
+    implementation "com.google.guava:listenablefuture:1.0"`;
+  g = g.replace(/dependencies\s*\{/, deps);
+  writeFileSync(gp, g);
+}
+console.log('Gradle bağımlılıkları eklendi');

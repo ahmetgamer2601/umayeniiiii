@@ -1,0 +1,385 @@
+package com.umay.gozluk;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.util.Size;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.camera.core.CameraSelector;
+import androidx.camera.core.ImageAnalysis;
+import androidx.camera.core.ImageProxy;
+import androidx.camera.lifecycle.ProcessCameraProvider;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import androidx.lifecycle.LifecycleService;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Ekran kapalıyken de çalışan algılama servisi: kamera (CameraX) + YOLOX (ONNX Runtime) + Android Türkçe sesi. */
+public class UmayService extends LifecycleService {
+
+    static volatile boolean running = false;
+    static volatile String say = "";
+    static volatile String err = "";
+    static volatile String info = "";
+    static volatile int ms = 0;
+    static volatile float fps = 0;
+    static volatile boolean muted = false;
+    static UmayService inst = null;
+
+    private static final String CH = "umay_service";
+    private static final int NOTIF_ID = 4711;
+    private static final double NEAR = 0.5;
+
+    private ExecutorService camExec, workExec;
+    private ProcessCameraProvider provider;
+    private UmayDetector detector;
+    private UmaySpeaker speaker;
+    private UmaySpeaker.Cls[] classes;
+    private PowerManager.WakeLock wl;
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+    private volatile boolean speaking = false, speakingUrgent = false;
+    private volatile double speakUntil = 0;
+    private volatile String curUtt = "";
+    private int uttSeq = 0;
+    private double thr = 0.45, repSec = 10, rate = 1.0;
+    private int fpsLimit = 4;
+    private boolean vibrate = true;
+    private long lastFrameAt = 0, fpsT0 = 0;
+    private int fpsN = 0;
+    private volatile boolean stopped = false;
+
+    private static double nowMs() {
+        return System.nanoTime() / 1e6;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        inst = this;
+        camExec = Executors.newSingleThreadExecutor();
+        workExec = Executors.newSingleThreadExecutor();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        super.onStartCommand(intent, flags, startId);
+        if (intent != null) {
+            thr = intent.getFloatExtra("thr", 0.45f);
+            repSec = intent.getIntExtra("rep", 10);
+            fpsLimit = Math.max(1, intent.getIntExtra("fps", 4));
+            rate = intent.getFloatExtra("rate", 1.0f);
+            vibrate = intent.getBooleanExtra("vibrate", true);
+        }
+        try {
+            Notification n = buildNotification();
+            if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+            else startForeground(NOTIF_ID, n);
+        } catch (Exception e) {
+            err = "Servis başlatılamadı: " + e.getMessage();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (running) return START_NOT_STICKY;
+        running = true;
+        stopped = false;
+        err = "";
+        say = "";
+        info = "yükleniyor";
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "umay:servis");
+            wl.acquire(8L * 60 * 60 * 1000);
+        } catch (Exception e) { }
+        initTts();
+        workExec.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    loadModel();
+                    ContextCompat.getMainExecutor(UmayService.this).execute(new Runnable() {
+                        @Override
+                        public void run() { bindCamera(); }
+                    });
+                } catch (Throwable e) {
+                    err = "Model yüklenemedi: " + e;
+                    info = "hata";
+                    stopFromError();
+                }
+            }
+        });
+        return START_NOT_STICKY;
+    }
+
+    private Notification buildNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26 && nm != null) {
+            NotificationChannel ch = new NotificationChannel(CH, "UMAY algılama", NotificationManager.IMPORTANCE_LOW);
+            nm.createNotificationChannel(ch);
+        }
+        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new NotificationCompat.Builder(this, CH)
+            .setContentTitle("UMAY çalışıyor")
+            .setContentText("Çevrenizi izliyor, ekran kapalıyken de uyarır.")
+            .setSmallIcon(getApplicationInfo().icon)
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .build();
+    }
+
+    private void initTts() {
+        tts = new TextToSpeech(getApplicationContext(), new TextToSpeech.OnInitListener() {
+            @Override
+            public void onInit(int status) {
+                if (status != TextToSpeech.SUCCESS) { err = "Android sesi başlatılamadı"; return; }
+                try {
+                    int r = tts.setLanguage(new Locale("tr", "TR"));
+                    if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                        err = "Android'de Türkçe ses paketi yok (Ayarlar > Dil > Metinden konuşmaya)";
+                    tts.setSpeechRate((float) rate);
+                    tts.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override public void onStart(String id) { }
+                        @Override public void onDone(String id) { ended(id); }
+                        @Override @SuppressWarnings("deprecation") public void onError(String id) { ended(id); }
+                        @Override public void onStop(String id, boolean interrupted) { if (!interrupted) ended(id); }
+                    });
+                    ttsReady = true;
+                    speakNow("UMAY hazır", false);
+                } catch (Exception e) {
+                    err = "Ses ayarı hatası: " + e.getMessage();
+                }
+            }
+        });
+    }
+
+    private void ended(String id) {
+        if (id != null && id.equals(curUtt)) {
+            speaking = false;
+            speakingUrgent = false;
+            speakUntil = 0;
+            if (speaker != null) speaker.touch(nowMs());
+        }
+    }
+
+    private boolean speakNow(String text, boolean urgent) {
+        if (!ttsReady || tts == null) return false;
+        try {
+            String id = "u" + (++uttSeq);
+            curUtt = id;
+            speaking = true;
+            speakingUrgent = urgent;
+            speakUntil = nowMs() + Math.max(1500, (text.length() * 95) / Math.max(0.5, rate) + 900);
+            int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
+            if (r != TextToSpeech.SUCCESS) { speaking = false; speakingUrgent = false; return false; }
+            return true;
+        } catch (Exception e) {
+            speaking = false;
+            return false;
+        }
+    }
+
+    private boolean isSpeaking() {
+        if (speaking && nowMs() > speakUntil) { speaking = false; speakingUrgent = false; }
+        return speaking;
+    }
+
+    void onMute(boolean m) {
+        muted = m;
+        if (m) {
+            try { if (tts != null) tts.stop(); } catch (Exception e) { }
+            speaking = false;
+            speakingUrgent = false;
+        }
+    }
+
+    private String readAsset(String path) throws Exception {
+        return new String(readAssetBytes(path), "UTF-8");
+    }
+
+    private byte[] readAssetBytes(String path) throws Exception {
+        InputStream in = getAssets().open(path);
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream(1 << 20);
+            byte[] buf = new byte[65536];
+            int k;
+            while ((k = in.read(buf)) > 0) bo.write(buf, 0, k);
+            return bo.toByteArray();
+        } finally {
+            in.close();
+        }
+    }
+
+    private void loadModel() throws Exception {
+        JSONObject cfg = new JSONObject(readAsset("public/config.json"));
+        JSONArray ca = cfg.getJSONArray("classes");
+        classes = new UmaySpeaker.Cls[ca.length()];
+        for (int i = 0; i < ca.length(); i++) {
+            JSONObject o = ca.getJSONObject(i);
+            UmaySpeaker.Cls c = new UmaySpeaker.Cls();
+            c.tr = o.optString("tr", "");
+            c.say = o.optBoolean("say", false);
+            c.w = o.optDouble("w", 1);
+            c.min = o.optDouble("min", 0);
+            c.hits = o.optInt("hits", 0);
+            c.floorFilter = o.optBoolean("floorFilter", false);
+            c.color = o.optBoolean("color", false);
+            classes[i] = c;
+        }
+        JSONArray sa = cfg.optJSONArray("strides");
+        int[] strides = sa == null ? new int[] { 8, 16, 32 } : new int[sa.length()];
+        if (sa != null) for (int i = 0; i < sa.length(); i++) strides[i] = sa.getInt(i);
+        byte[] model = readAssetBytes("public/" + cfg.optString("model", "yolox_umay82.onnx"));
+        detector = new UmayDetector(model, cfg.optInt("input", 416), classes.length, strides,
+            cfg.optBoolean("bgr", true), cfg.optBoolean("scale255", true), cfg.optBoolean("rawDecode", true), classes);
+        speaker = new UmaySpeaker(repSec * 1000, NEAR);
+    }
+
+    private void bindCamera() {
+        if (stopped) return;
+        try {
+            final com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider> f = ProcessCameraProvider.getInstance(this);
+            f.addListener(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        provider = f.get();
+                        provider.unbindAll();
+                        ImageAnalysis analysis = new ImageAnalysis.Builder()
+                            .setTargetResolution(new Size(640, 480))
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                            .build();
+                        analysis.setAnalyzer(camExec, new ImageAnalysis.Analyzer() {
+                            @Override
+                            public void analyze(@NonNull ImageProxy image) {
+                                try { onFrame(image); }
+                                catch (Throwable e) { err = "Algılama hatası: " + e; }
+                                finally { image.close(); }
+                            }
+                        });
+                        provider.bindToLifecycle(UmayService.this, CameraSelector.DEFAULT_BACK_CAMERA, analysis);
+                        info = "çalışıyor";
+                    } catch (Throwable e) {
+                        err = "Kamera açılamadı: " + e;
+                        info = "hata";
+                        stopFromError();
+                    }
+                }
+            }, ContextCompat.getMainExecutor(this));
+        } catch (Throwable e) {
+            err = "Kamera hatası: " + e;
+            stopFromError();
+        }
+    }
+
+    private void stopFromError() {
+        stopped = true;
+        running = false;
+        stopSelf();
+    }
+
+    private void onFrame(ImageProxy image) throws Exception {
+        long now = System.currentTimeMillis();
+        if (stopped || detector == null || speaker == null) return;
+        if (now - lastFrameAt < 1000L / fpsLimit) return;
+        lastFrameAt = now;
+        long t0 = System.nanoTime();
+        ImageProxy.PlaneProxy p = image.getPlanes()[0];
+        ByteBuffer buf = p.getBuffer();
+        byte[] data = new byte[buf.remaining()];
+        buf.get(data);
+        int[] dims = new int[2];
+        List<UmaySpeaker.Det> dets = detector.detect(data, p.getRowStride(), p.getPixelStride(), image.getWidth(), image.getHeight(),
+            image.getImageInfo().getRotationDegrees(), thr, dims);
+        ms = (int) ((System.nanoTime() - t0) / 1000000L);
+        fpsN++;
+        long tn = System.currentTimeMillis();
+        if (fpsT0 == 0) fpsT0 = tn;
+        if (tn - fpsT0 >= 2000) { fps = fpsN * 1000f / (tn - fpsT0); fpsN = 0; fpsT0 = tn; }
+        handle(dets, dims[0], dims[1]);
+    }
+
+    private void handle(List<UmaySpeaker.Det> dets, int fw, int fh) {
+        if (muted) return;
+        double now = nowMs();
+        List<UmaySpeaker.Cand> cands = UmaySpeaker.candidates(dets, classes, fw, fh, NEAR);
+        speaker.repeatMs = repSec * 1000;
+        List<UmaySpeaker.Cand> ready = speaker.update(cands, now);
+        if (ready.isEmpty()) {
+            if (cands.isEmpty() && !isSpeaking()) say = "Dinleniyor…";
+            return;
+        }
+        boolean urgent = ready.get(0).urgent;
+        if (isSpeaking() && !(urgent && !speakingUrgent)) return;
+        int cnt = urgent ? 1 : Math.min(2, ready.size());
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < cnt; i++) {
+            if (i > 0) sb.append(". ");
+            sb.append(UmaySpeaker.phrase(ready.get(i)));
+        }
+        String text = sb.toString();
+        say = text;
+        if (speakNow(text, urgent)) {
+            for (int i = 0; i < cnt; i++) speaker.markSaid(ready.get(i), now);
+            if (urgent && vibrate) buzz();
+        }
+    }
+
+    private void buzz() {
+        try {
+            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null) return;
+            if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(new long[] { 0, 120, 60, 120 }, -1));
+            else v.vibrate(new long[] { 0, 120, 60, 120 }, -1);
+        } catch (Exception e) { }
+    }
+
+    @Override
+    public void onDestroy() {
+        stopped = true;
+        running = false;
+        info = "durdu";
+        inst = null;
+        try { if (provider != null) provider.unbindAll(); } catch (Exception e) { }
+        try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }
+        try { if (detector != null) detector.close(); } catch (Exception e) { }
+        try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { }
+        if (camExec != null) camExec.shutdown();
+        if (workExec != null) workExec.shutdown();
+        super.onDestroy();
+    }
+
+    @Nullable
+    @Override
+    public IBinder onBind(@NonNull Intent intent) {
+        return super.onBind(intent);
+    }
+}

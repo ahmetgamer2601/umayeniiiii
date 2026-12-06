@@ -213,14 +213,45 @@
   const NEAR = 0.5;   // 'yakın' eşiği (nearness)
 
   async function wake() {
+    if (nativeMode) return;   // arka plan servisinde ekranın açık kalması gerekmez
     try { if ('wakeLock' in navigator) { wakeLock = await navigator.wakeLock.request('screen'); } } catch (e) {}
   }
   document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') wake(); });
+
+  /* ---------- Android arka plan servisi (ekran kapalıyken de çalışır) ---------- */
+  const NAT = () => (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.UmayNative && Capacitor.Plugins.UmayNative.startService) ? Capacitor.Plugins.UmayNative : null;
+  let nativeMode = false, natTimer = null;
+  async function startNative(n) {
+    setStatus('Arka plan servisi açılıyor…');
+    await n.startService({ thr: S.thr, rep: S.rep, fps: S.fps, rate: S.rate, vibrate: S.vibrate });
+    nativeMode = true; running = true;
+    el.idle.hidden = false; el.snap.disabled = true;
+    const idleTxt = el.idle.querySelector('div'); if (idleTxt) idleTxt.innerHTML = 'Arka planda çalışıyor.<br>Ekranı kapatıp telefonu cebinize koyabilirsiniz.';
+    el.go.textContent = 'Durdur'; el.go.classList.add('stop');
+    setSay('Dinleniyor…'); setStatus('Çalışıyor (arka plan servisi)');
+    if (window.UmayVoice && S.natural) UmayVoice.load(voiceStatus);   // sesli komut cevapları için doğal ses
+    let bad = 0;
+    natTimer = setInterval(async () => {
+      try {
+        const st = await n.serviceStatus();
+        if (st.say) setSay(st.say, /^Dikkat/.test(st.say));
+        el.sMs.textContent = st.ms + ' ms'; el.sFps.textContent = (st.fps || 0).toFixed(1) + ' kare/sn'; el.sEng.textContent = 'yerel ' + (st.info || '');
+        if (st.err) setStatus(st.err, true);
+        if (!st.running && ++bad >= 3 && nativeMode) { stop(true); setStatus(st.err || 'Servis durdu.', true); }
+        else if (st.running) bad = 0;
+      } catch (e) {}
+    }, 800);
+  }
 
   async function start() {
     el.go.disabled = true;
     try {
       if (window.UmayVoice) UmayVoice.unlock();   // doğal ses için ses bağlamı, dokunuşun içinde açılmalı
+      const nat = NAT();
+      if (nat) {
+        try { await startNative(nat); return; }
+        catch (e) { nativeMode = false; running = false; setStatus('Arka plan servisi açılamadı (' + (e && e.message || e) + '); tarayıcı moduna geçiliyor…', true); }
+      }
       // sesi kullanıcı dokunuşuyla "uyandır" (iOS/Android kısıtı)
       if ('speechSynthesis' in window) { pickVoice(); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
       setStatus('Kamera açılıyor…');
@@ -247,6 +278,11 @@
     return String(e && e.message || e);
   }
   function stop(keepStatus) {
+    if (nativeMode) {
+      nativeMode = false; if (natTimer) { clearInterval(natTimer); natTimer = null; }
+      const n = NAT(); if (n) { try { n.stopService(); } catch (e) {} }
+      const idleTxt = el.idle.querySelector('div'); if (idleTxt) idleTxt.innerHTML = 'Kamerayı çevrenize doğrultun.<br>Başlat\'a dokununca algılama ve sesli uyarı açılır.';
+    }
     running = false;
     if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; el.video.srcObject = null;
     try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null;
@@ -326,6 +362,6 @@
     }, 'image/jpeg', 0.92);
   });
 
-  window.addEventListener('pagehide', () => { if (running) stop(true); });
+  window.addEventListener('pagehide', () => { if (running && !nativeMode) stop(true); });
   window.__umay = { get lastDets() { return lastDets; } };   // yalnızca test için
 })();

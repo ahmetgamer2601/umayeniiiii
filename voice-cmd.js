@@ -364,6 +364,7 @@
     if (!app.running()) { app.status('Önce Başlat\'a basın.', true); return; }
     busy = true; U.active = true; if (btn) { btn.disabled = true; btn.textContent = 'Dinleniyor…'; }
     const t0 = Date.now(); logRec = { at: new Date().toISOString(), listen: [] };
+    try { await n.setMuted({ muted: true }); } catch (e) {}   // arka plan servisinin uyarıları komut sırasında susar
     try {
       app.stopSpeech();
       if (!contactCache) { try { await contacts(); } catch (e) {} }   // isim ipuçları için; izin ilk seferde istenir
@@ -376,6 +377,7 @@
       try { await say(/izni/i.test(msg) ? 'Bunun için izin gerekiyor. Lütfen izin verin.' : 'Bir sorun oldu.'); } catch (e2) {}
     } finally {
       if (logRec) { logRec.totalMs = Date.now() - t0; saveLog(logRec); logRec = null; }
+      try { await n.setMuted({ muted: false }); } catch (e) {}
       busy = false; U.active = false; if (btn) { btn.disabled = false; btn.textContent = 'Konuş'; }
     }
   }

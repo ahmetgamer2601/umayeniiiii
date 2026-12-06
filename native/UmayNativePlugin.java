@@ -13,6 +13,8 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.AlarmClock;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import android.provider.ContactsContract;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -39,7 +41,8 @@ import java.util.List;
         @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }),
         @Permission(alias = "contacts", strings = { Manifest.permission.READ_CONTACTS }),
         @Permission(alias = "call", strings = { Manifest.permission.CALL_PHONE }),
-        @Permission(alias = "sms", strings = { Manifest.permission.SEND_SMS })
+        @Permission(alias = "sms", strings = { Manifest.permission.SEND_SMS }),
+        @Permission(alias = "camera", strings = { Manifest.permission.CAMERA })
     }
 )
 public class UmayNativePlugin extends Plugin {
@@ -331,5 +334,67 @@ public class UmayNativePlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Uygulama açılamadı: " + e.getMessage());
         }
+    }
+
+    /* ---------- arka plan algılama servisi (ekran kapalıyken de çalışır) ---------- */
+    @PluginMethod
+    public void startService(PluginCall call) {
+        if (need(call, "camera", "camSvcCb")) return;
+        doStartService(call);
+    }
+
+    @PermissionCallback
+    private void camSvcCb(PluginCall call) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) doStartService(call);
+        else call.reject("Kamera izni verilmedi");
+    }
+
+    private void doStartService(PluginCall call) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(getContext(), "android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(getActivity(), new String[] { "android.permission.POST_NOTIFICATIONS" }, 4711);
+            }
+            Intent i = new Intent(getContext(), UmayService.class);
+            i.putExtra("thr", (float) call.getDouble("thr", 0.45).doubleValue());
+            i.putExtra("rep", call.getInt("rep", 10));
+            i.putExtra("fps", call.getInt("fps", 4));
+            i.putExtra("rate", (float) call.getDouble("rate", 1.0).doubleValue());
+            i.putExtra("vibrate", Boolean.TRUE.equals(call.getBoolean("vibrate", true)));
+            ContextCompat.startForegroundService(getContext(), i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Servis başlatılamadı: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void stopService(PluginCall call) {
+        try {
+            getContext().stopService(new Intent(getContext(), UmayService.class));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Servis durdurulamadı: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void serviceStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("running", UmayService.running);
+        r.put("say", UmayService.say);
+        r.put("err", UmayService.err);
+        r.put("info", UmayService.info);
+        r.put("ms", UmayService.ms);
+        r.put("fps", UmayService.fps);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void setMuted(PluginCall call) {
+        boolean m = Boolean.TRUE.equals(call.getBoolean("muted", false));
+        UmayService s = UmayService.inst;
+        if (s != null) s.onMute(m); else UmayService.muted = m;
+        call.resolve();
     }
 }
