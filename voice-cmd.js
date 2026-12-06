@@ -114,16 +114,22 @@
   function parseAlarmTime(T, t, now) {
     // "10 dakika sonra", "bir saat sonra", "yarım saat sonra", "bir buçuk saat sonra"
     const w0 = t.split(' ');
-    const si = w0.indexOf('sonra');
-    if (si > 0 && (w0[si - 1] === 'dakika' || w0[si - 1] === 'dk' || w0[si - 1] === 'saat')) {
-      const unit = w0[si - 1] === 'saat' ? 60 : 1; let q = null;
-      const before = w0.slice(0, si - 1);
+    // Göreli süre: "10 dakika sonra", "bir dakika sonrasına", "5 dakikaya", "yarım saat sonra", "bir buçuk saat sonra"
+    let ui = -1, unit = 1;
+    for (let i = 1; i < w0.length; i++) {
+      if (/^(dakika|dk)/.test(w0[i])) { ui = i; unit = 1; break; }
+      if (/^saat/.test(w0[i]) && w0[i + 1] && /^sonra/.test(w0[i + 1])) { ui = i; unit = 60; break; }
+    }
+    if (ui > 0) {
+      let q = null;
+      const before = w0.slice(0, ui);
       const dg = before.join(' ').match(/(\d+)\s*$/);
       if (dg) q = parseInt(dg[1], 10);
       else if (before[before.length - 1] === 'yarim') q = 0.5;
       else {
         const wl = before.map(stripNum);
-        for (let i = wl.length - 1; i >= 0; i--) { const r = readNum(wl, i); if (r && i + r[0] >= 0) { q = r[0]; if (wl[i + r[1]] && wl[i + r[1]].indexOf('bucu') === 0) q += 0.5; break; } }
+        for (let i = wl.length - 1; i >= 0; i--) { const r = readNum(wl, i); if (r) { q = r[0]; if (wl[i + r[1]] && wl[i + r[1]].indexOf('bucu') === 0) q += 0.5; break; } }
+        if (q !== null && wl.length && wl[wl.length - 1] && wl[wl.length - 1].indexOf('bucu') === 0 && q === 0) q = 0.5;
       }
       if (q !== null && q > 0) {
         const d = new Date((now || new Date()).getTime() + Math.round(q * unit * 60000));
@@ -140,7 +146,7 @@
     } else {
       const w = t.split(' ').map(stripNum);
       for (let i = 0; i < w.length; i++) {
-        if (w[i] === 'bir' && w[i + 1] === 'alarm') continue;
+        if (w[i] === 'bir' && w[i + 1] === 'alarm' && w[i - 1] !== 'saat') continue;
         const r = readNum(w, i);
         if (!r) continue;
         h = r[0]; i += r[1];
