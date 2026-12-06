@@ -1,0 +1,14 @@
+{
+  "name": "umay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "UMAY ak\u0131ll\u0131 navigasyon g\u00f6zl\u00fc\u011f\u00fc uygulamas\u0131",
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0",
+    "onnxruntime-web": "1.16.3"
+  }
+}

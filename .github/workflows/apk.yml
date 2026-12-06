@@ -1,0 +1,50 @@
+name: UMAY APK
+
+on:
+  workflow_dispatch:        # GitHub > Actions > "UMAY APK" > Run workflow ile elle başlatılır
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Paketleri kur
+        run: npm install
+
+      - name: Web dosyalarını topla (ORT dahil)
+        run: node scripts/prepare-www.mjs
+
+      - name: Android projesini oluştur
+        run: npx cap add android
+
+      - name: İzinler ve yön
+        run: node scripts/android-setup.mjs
+
+      - name: Simge ve açılış ekranı
+        run: |
+          pip install pillow
+          python3 scripts/make-icons.py
+
+      - name: Eşitle
+        run: npx cap sync android
+
+      - name: APK derle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: umay-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

@@ -125,6 +125,8 @@
       const errs = [];
       // iOS/Safari: paylaşımlı bellek isteyen yeni sürümler "Out of memory" verir; eski, tek iş parçacıklı sürümle başla.
       if (/iP(hone|ad|od)|Macintosh.*Safari(?!.*Chrome)/.test(navigator.userAgent) && 'ontouchend' in document) VARIANTS.reverse();
+      // APK'da ve çevrimdışı kullanımda ORT uygulamanın içinden gelir (vendor/ort16); yoksa internetten denenir.
+      VARIANTS.unshift({ name: '1.16 yerel', js: 'vendor/ort16/ort.min.js', base: 'vendor/ort16/' });
       for (const v of VARIANTS) {
         try {
           setStatus('Model yükleniyor… (' + v.name + ')');

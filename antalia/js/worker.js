@@ -38,10 +38,10 @@ async function fetchWithProgress(urls, onProgress) {
 }
 
 // UMAY: eski ONNX Runtime Web (1.16.3, tek iş parçacıklı). Yeni sürümler paylaşımlı bellek isteyip iPhone Safari'de
-// "Out of memory" veriyor; nesne algılama da aynı sebeple 1.16 kullanıyor. Önce yerel kopya (antalia/vendor/ort16/,
+// "Out of memory" veriyor; nesne algılama da aynı sebeple 1.16 kullanıyor. Önce yerel kopya (kökteki vendor/ort16/,
 // APK'da çevrimdışı için), yoksa CDN. Modül worker'da importScripts olmadığı için kod fetch ile alınıp çalıştırılır.
 async function loadLegacyOrt() {
-  const bases = [new URL("vendor/ort16/", BASE).href, "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.16.3/dist/"];
+  const bases = [new URL("../vendor/ort16/", BASE).href, "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.16.3/dist/"];
   const errs = [];
   for (const base of bases) {
     try {
