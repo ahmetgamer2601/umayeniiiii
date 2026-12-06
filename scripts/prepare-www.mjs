@@ -1,5 +1,5 @@
 // Web dosyalarını www/ klasörüne toplar ve ONNX Runtime Web 1.16.3'ü uygulamanın içine koyar (çevrimdışı çalışsın diye).
-import { cpSync, mkdirSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, existsSync, readdirSync, renameSync, readFileSync, writeFileSync } from 'node:fs';
 const WEB = ['index.html', 'app.js', 'core.js', 'umay-voice.js', 'config.json', 'yolox_umay82.onnx', 'logo.webp', 'icon-192.png', 'manifest.webmanifest'];
 rmSync('www', { recursive: true, force: true });
 mkdirSync('www/vendor/ort16', { recursive: true });
@@ -9,6 +9,13 @@ for (const f of WEB) {
 }
 if (!existsSync('antalia/models/manifest.json')) throw new Error('antalia/ klasörü eksik');
 cpSync('antalia', 'www/antalia', { recursive: true, filter: (p) => !/vendor/.test(p) });
+// Android'in yerel sunucusu .gz uzantılı dosyaya 404 veriyor: uzantıyı .bin yap, kodlardaki adı da değiştir (içerik aynı, kod gzip'i içeriğinden tanır).
+renameSync('www/antalia/assets/frontend-data.json.gz', 'www/antalia/assets/frontend-data.bin');
+for (const f of ['www/antalia/js/worker.js', 'www/umay-voice.js']) {
+  const t = readFileSync(f, 'utf8');
+  if (!t.includes('frontend-data.json.gz')) throw new Error('ad bulunamadı: ' + f);
+  writeFileSync(f, t.replaceAll('frontend-data.json.gz', 'frontend-data.bin'));
+}
 const dist = 'node_modules/onnxruntime-web/dist';
 if (!existsSync(dist)) throw new Error('onnxruntime-web kurulu değil (npm install çalıştı mı?)');
 console.log('ORT dist dosyaları:', readdirSync(dist).filter((f) => /^ort(-wasm.*\.wasm|\.min\.js)$/.test(f)).join(', '));
