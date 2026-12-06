@@ -16,6 +16,8 @@ for (const f of ['www/antalia/js/worker.js', 'www/umay-voice.js']) {
   if (!t.includes('frontend-data.json.gz')) throw new Error('ad bulunamadı: ' + f);
   writeFileSync(f, t.replaceAll('frontend-data.json.gz', 'frontend-data.bin'));
 }
+// Önceden üretilmiş doğal sesli uyarılar (arka plan servisi çalar)
+if (existsSync('voices')) cpSync('voices', 'www/voices', { recursive: true });
 const dist = 'node_modules/onnxruntime-web/dist';
 if (!existsSync(dist)) throw new Error('onnxruntime-web kurulu değil (npm install çalıştı mı?)');
 console.log('ORT dist dosyaları:', readdirSync(dist).filter((f) => /^ort(-wasm.*\.wasm|\.min\.js)$/.test(f)).join(', '));

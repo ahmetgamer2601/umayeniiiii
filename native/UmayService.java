@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -31,9 +32,16 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -72,6 +80,10 @@ public class UmayService extends LifecycleService {
     private long lastFrameAt = 0, fpsT0 = 0;
     private int fpsN = 0;
     private volatile boolean stopped = false;
+    private final Map<String, String> clipMap = new HashMap<String, String>();
+    private MediaPlayer mp;
+    private final LinkedList<File> clipQueue = new LinkedList<File>();
+    private final Object clipLock = new Object();
 
     private static double nowMs() {
         return System.nanoTime() / 1e6;
@@ -172,7 +184,6 @@ public class UmayService extends LifecycleService {
                         @Override public void onStop(String id, boolean interrupted) { if (!interrupted) ended(id); }
                     });
                     ttsReady = true;
-                    speakNow("UMAY hazır", false);
                 } catch (Exception e) {
                     err = "Ses ayarı hatası: " + e.getMessage();
                 }
@@ -189,8 +200,106 @@ public class UmayService extends LifecycleService {
         }
     }
 
+    /* Önceden üretilmiş doğal ses kayıtları (Antalia ile üretildi, uygulamanın içinde: assets/public/voices). */
+    private void loadClips() {
+        try {
+            String idx = readAsset("public/voices/index.txt");
+            for (String ln : idx.split("\n")) {
+                int k = ln.lastIndexOf('|');
+                if (k > 0) clipMap.put(ln.substring(0, k), ln.substring(k + 1).trim());
+            }
+        } catch (Exception e) { }
+    }
+
+    private boolean speakClips(List<String> texts, boolean urgent) {
+        if (clipMap.isEmpty()) return false;
+        List<File> files = new ArrayList<File>();
+        try {
+            for (String t : texts) {
+                String name = clipMap.get(t);
+                if (name == null) return false;
+                File f = new File(getCacheDir(), "v_" + name);
+                if (!f.exists()) {
+                    byte[] b = readAssetBytes("public/voices/" + name);
+                    FileOutputStream o = new FileOutputStream(f);
+                    try { o.write(b); } finally { o.close(); }
+                }
+                files.add(f);
+            }
+        } catch (Exception e) {
+            return false;
+        }
+        try { if (tts != null) tts.stop(); } catch (Exception e) { }
+        String id = "c" + (++uttSeq);
+        synchronized (clipLock) {
+            stopClipsLocked();
+            curUtt = id;
+            clipQueue.addAll(files);
+            speaking = true;
+            speakingUrgent = urgent;
+            speakUntil = nowMs() + files.size() * 4500 + 1500;
+            playNextLocked(id);
+        }
+        return true;
+    }
+
+    private void stopClipsLocked() {
+        clipQueue.clear();
+        if (mp != null) {
+            try { mp.setOnCompletionListener(null); mp.setOnErrorListener(null); mp.stop(); } catch (Exception e) { }
+            try { mp.release(); } catch (Exception e) { }
+            mp = null;
+        }
+    }
+
+    private void playNextLocked(final String id) {
+        if (!id.equals(curUtt)) return;
+        File f = clipQueue.poll();
+        if (f == null) { ended(id); return; }
+        try {
+            MediaPlayer p = new MediaPlayer();
+            p.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            p.setDataSource(f.getAbsolutePath());
+            p.prepare();
+            p.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer m) {
+                    synchronized (clipLock) {
+                        try { m.release(); } catch (Exception e) { }
+                        if (mp == m) mp = null;
+                        playNextLocked(id);
+                    }
+                }
+            });
+            p.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override
+                public boolean onError(MediaPlayer m, int what, int extra) {
+                    synchronized (clipLock) {
+                        try { m.release(); } catch (Exception e) { }
+                        if (mp == m) mp = null;
+                        clipQueue.clear();
+                        ended(id);
+                    }
+                    return true;
+                }
+            });
+            mp = p;
+            p.start();
+        } catch (Exception e) {
+            clipQueue.clear();
+            ended(id);
+        }
+    }
+
+    private void speakReady() {
+        if (!speakClips(Arrays.asList("UMAY hazır"), false)) speakNow("UMAY hazır", false);
+    }
+
     private boolean speakNow(String text, boolean urgent) {
         if (!ttsReady || tts == null) return false;
+        synchronized (clipLock) { stopClipsLocked(); }
         try {
             String id = "u" + (++uttSeq);
             curUtt = id;
@@ -215,6 +324,7 @@ public class UmayService extends LifecycleService {
         muted = m;
         if (m) {
             try { if (tts != null) tts.stop(); } catch (Exception e) { }
+            synchronized (clipLock) { stopClipsLocked(); }
             speaking = false;
             speakingUrgent = false;
         }
@@ -260,6 +370,7 @@ public class UmayService extends LifecycleService {
         detector = new UmayDetector(model, cfg.optInt("input", 416), classes.length, strides,
             cfg.optBoolean("bgr", true), cfg.optBoolean("scale255", true), cfg.optBoolean("rawDecode", true), classes);
         speaker = new UmaySpeaker(repSec * 1000, NEAR);
+        loadClips();
     }
 
     private void bindCamera() {
@@ -287,6 +398,7 @@ public class UmayService extends LifecycleService {
                         });
                         provider.bindToLifecycle(UmayService.this, CameraSelector.DEFAULT_BACK_CAMERA, analysis);
                         info = "çalışıyor";
+                        speakReady();
                     } catch (Throwable e) {
                         err = "Kamera açılamadı: " + e;
                         info = "hata";
@@ -347,7 +459,9 @@ public class UmayService extends LifecycleService {
         }
         String text = sb.toString();
         say = text;
-        if (speakNow(text, urgent)) {
+        List<String> list = new ArrayList<String>();
+        for (int i = 0; i < cnt; i++) list.add(UmaySpeaker.phrase(ready.get(i)));
+        if (speakClips(list, urgent) || speakNow(text, urgent)) {
             for (int i = 0; i < cnt; i++) speaker.markSaid(ready.get(i), now);
             if (urgent && vibrate) buzz();
         }
@@ -370,6 +484,7 @@ public class UmayService extends LifecycleService {
         inst = null;
         try { if (provider != null) provider.unbindAll(); } catch (Exception e) { }
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }
+        synchronized (clipLock) { stopClipsLocked(); }
         try { if (detector != null) detector.close(); } catch (Exception e) { }
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { }
         if (camExec != null) camExec.shutdown();
