@@ -224,6 +224,11 @@
   async function startNative(n) {
     setStatus('Arka plan servisi açılıyor…');
     await n.startService({ thr: S.thr, rep: S.rep, fps: S.fps, rate: S.rate, vibrate: S.vibrate });
+    attachNative(n);
+  }
+  /* Servis zaten çalışıyorsa (uygulama kapatılıp açılsa bile) arayüzü ona bağlar. */
+  function attachNative(n) {
+    if (natTimer) clearInterval(natTimer);
     nativeMode = true; running = true;
     el.idle.hidden = false; el.snap.disabled = true;
     const idleTxt = el.idle.querySelector('div'); if (idleTxt) idleTxt.innerHTML = 'Arka planda çalışıyor.<br>Ekranı kapatıp telefonu cebinize koyabilirsiniz.';
@@ -242,6 +247,11 @@
       } catch (e) {}
     }, 800);
   }
+
+  (async () => {
+    const n = NAT(); if (!n) return;
+    try { const st = await n.serviceStatus(); if (st && st.running) attachNative(n); } catch (e) {}
+  })();
 
   async function start() {
     el.go.disabled = true;

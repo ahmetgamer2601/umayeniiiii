@@ -80,6 +80,7 @@ public class UmayService extends LifecycleService {
     private long lastFrameAt = 0, fpsT0 = 0;
     private int fpsN = 0;
     private volatile boolean stopped = false;
+    private final Object detLock = new Object();
     private final Map<String, String> clipMap = new HashMap<String, String>();
     private MediaPlayer mp;
     private final LinkedList<File> clipQueue = new LinkedList<File>();
@@ -100,6 +101,12 @@ public class UmayService extends LifecycleService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         super.onStartCommand(intent, flags, startId);
+        if (intent != null && "STOP".equals(intent.getAction())) {       // bildirimdeki "Durdur" düğmesi
+            stopped = true;
+            running = false;
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (intent != null) {
             thr = intent.getFloatExtra("thr", 0.45f);
             repSec = intent.getIntExtra("rep", 10);
@@ -155,12 +162,16 @@ public class UmayService extends LifecycleService {
         }
         Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Intent stopI = new Intent(this, UmayService.class);
+        stopI.setAction("STOP");
+        PendingIntent stopPi = PendingIntent.getService(this, 1, stopI, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new NotificationCompat.Builder(this, CH)
             .setContentTitle("UMAY çalışıyor")
             .setContentText("Çevrenizi izliyor, ekran kapalıyken de uyarır.")
             .setSmallIcon(getApplicationInfo().icon)
             .setOngoing(true)
             .setContentIntent(pi)
+            .addAction(0, "Durdur", stopPi)
             .build();
     }
 
@@ -429,8 +440,12 @@ public class UmayService extends LifecycleService {
         byte[] data = new byte[buf.remaining()];
         buf.get(data);
         int[] dims = new int[2];
-        List<UmaySpeaker.Det> dets = detector.detect(data, p.getRowStride(), p.getPixelStride(), image.getWidth(), image.getHeight(),
-            image.getImageInfo().getRotationDegrees(), thr, dims);
+        List<UmaySpeaker.Det> dets;
+        synchronized (detLock) {                       // servis kapanırken model, çalışan bir çıkarım bitmeden kapatılmasın
+            if (stopped || detector == null) return;
+            dets = detector.detect(data, p.getRowStride(), p.getPixelStride(), image.getWidth(), image.getHeight(),
+                image.getImageInfo().getRotationDegrees(), thr, dims);
+        }
         ms = (int) ((System.nanoTime() - t0) / 1000000L);
         fpsN++;
         long tn = System.currentTimeMillis();
@@ -485,7 +500,10 @@ public class UmayService extends LifecycleService {
         try { if (provider != null) provider.unbindAll(); } catch (Exception e) { }
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }
         synchronized (clipLock) { stopClipsLocked(); }
-        try { if (detector != null) detector.close(); } catch (Exception e) { }
+        synchronized (detLock) {
+            try { if (detector != null) detector.close(); } catch (Exception e) { }
+            detector = null;
+        }
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { }
         if (camExec != null) camExec.shutdown();
         if (workExec != null) workExec.shutdown();
