@@ -1,0 +1,325 @@
+package com.umay.gozluk;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.database.Cursor;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.AlarmClock;
+import android.provider.ContactsContract;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.telephony.SmsManager;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** UMAY: telefonu sesle yönetmek için küçük yerel köprü (rehber, arama, SMS, ses, alarm, uygulama açma, konuşma tanıma). */
+@CapacitorPlugin(
+    name = "UmayNative",
+    permissions = {
+        @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }),
+        @Permission(alias = "contacts", strings = { Manifest.permission.READ_CONTACTS }),
+        @Permission(alias = "call", strings = { Manifest.permission.CALL_PHONE }),
+        @Permission(alias = "sms", strings = { Manifest.permission.SEND_SMS })
+    }
+)
+public class UmayNativePlugin extends Plugin {
+
+    private SpeechRecognizer rec;
+
+    private boolean need(PluginCall call, String alias, String cb) {
+        if (getPermissionState(alias) == PermissionState.GRANTED) return false;
+        requestPermissionForAlias(alias, call, cb);
+        return true;
+    }
+
+    /* ---------- konuşma tanıma ---------- */
+    @PluginMethod
+    public void listen(PluginCall call) {
+        if (need(call, "mic", "micCb")) return;
+        doListen(call);
+    }
+
+    @PermissionCallback
+    private void micCb(PluginCall call) {
+        if (getPermissionState("mic") == PermissionState.GRANTED) doListen(call);
+        else call.reject("Mikrofon izni verilmedi");
+    }
+
+    private void finish(PluginCall call, String text, ArrayList<String> alts, String err) {
+        try { if (rec != null) { rec.destroy(); rec = null; } } catch (Exception e) { rec = null; }
+        if (err != null) { call.reject(err); return; }
+        JSObject r = new JSObject();
+        r.put("text", text == null ? "" : text);
+        JSArray a = new JSArray();
+        if (alts != null) for (String s : alts) a.put(s);
+        r.put("alternatives", a);
+        call.resolve(r);
+    }
+
+    private void doListen(final PluginCall call) {
+        final Context ctx = getContext();
+        final String lang = call.getString("lang", "tr-TR");
+        final boolean offline = Boolean.TRUE.equals(call.getBoolean("offline", false));
+        getActivity().runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+                        call.reject("Konuşma tanıma servisi yok (Google uygulaması gerekli)");
+                        return;
+                    }
+                    if (rec != null) { try { rec.destroy(); } catch (Exception e) { } rec = null; }
+                    rec = SpeechRecognizer.createSpeechRecognizer(ctx);
+                    final boolean[] done = { false };
+                    rec.setRecognitionListener(new RecognitionListener() {
+                        @Override public void onReadyForSpeech(Bundle params) { }
+                        @Override public void onBeginningOfSpeech() { }
+                        @Override public void onRmsChanged(float rmsdB) { }
+                        @Override public void onBufferReceived(byte[] buffer) { }
+                        @Override public void onEndOfSpeech() { }
+                        @Override public void onPartialResults(Bundle partialResults) { }
+                        @Override public void onEvent(int eventType, Bundle params) { }
+                        @Override public void onError(int error) {
+                            if (done[0]) return;
+                            done[0] = true;
+                            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) finish(call, "", null, null);
+                            else finish(call, null, null, "Hata kodu " + error);
+                        }
+                        @Override public void onResults(Bundle results) {
+                            if (done[0]) return;
+                            done[0] = true;
+                            ArrayList<String> m = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                            String t = (m != null && !m.isEmpty()) ? m.get(0) : "";
+                            finish(call, t, m, null);
+                        }
+                    });
+                    Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+                    i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                    i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+                    i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline);
+                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L);
+                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L);
+                    rec.startListening(i);
+                } catch (Exception e) {
+                    call.reject("Dinleme başlatılamadı: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    @PluginMethod
+    public void stopListen(final PluginCall call) {
+        getActivity().runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try { if (rec != null) { rec.cancel(); rec.destroy(); rec = null; } } catch (Exception e) { rec = null; }
+                call.resolve();
+            }
+        });
+    }
+
+    /* ---------- rehber ---------- */
+    @PluginMethod
+    public void contacts(PluginCall call) {
+        if (need(call, "contacts", "contactsCb")) return;
+        doContacts(call);
+    }
+
+    @PermissionCallback
+    private void contactsCb(PluginCall call) {
+        if (getPermissionState("contacts") == PermissionState.GRANTED) doContacts(call);
+        else call.reject("Rehber izni verilmedi");
+    }
+
+    private void doContacts(PluginCall call) {
+        JSArray arr = new JSArray();
+        Cursor c = null;
+        try {
+            c = getContext().getContentResolver().query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[] { ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER },
+                null, null, null);
+            int n = 0;
+            while (c != null && c.moveToNext() && n < 4000) {
+                JSObject o = new JSObject();
+                o.put("name", c.getString(0));
+                o.put("number", c.getString(1));
+                arr.put(o);
+                n++;
+            }
+        } catch (Exception e) {
+            call.reject("Rehber okunamadı: " + e.getMessage());
+            return;
+        } finally {
+            if (c != null) c.close();
+        }
+        JSObject r = new JSObject();
+        r.put("list", arr);
+        call.resolve(r);
+    }
+
+    /* ---------- arama ---------- */
+    @PluginMethod
+    public void call(PluginCall call) {
+        if (need(call, "call", "callCb")) return;
+        doCall(call);
+    }
+
+    @PermissionCallback
+    private void callCb(PluginCall call) {
+        if (getPermissionState("call") == PermissionState.GRANTED) doCall(call);
+        else call.reject("Arama izni verilmedi");
+    }
+
+    private void doCall(PluginCall call) {
+        String number = call.getString("number", "");
+        if (number == null || number.isEmpty()) { call.reject("Numara yok"); return; }
+        try {
+            Intent i = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number)));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Arama başlatılamadı: " + e.getMessage());
+        }
+    }
+
+    /* ---------- SMS ---------- */
+    @PluginMethod
+    public void sms(PluginCall call) {
+        if (need(call, "sms", "smsCb")) return;
+        doSms(call);
+    }
+
+    @PermissionCallback
+    private void smsCb(PluginCall call) {
+        if (getPermissionState("sms") == PermissionState.GRANTED) doSms(call);
+        else call.reject("SMS izni verilmedi");
+    }
+
+    private void doSms(PluginCall call) {
+        String number = call.getString("number", "");
+        String text = call.getString("text", "");
+        if (number == null || number.isEmpty() || text == null || text.isEmpty()) { call.reject("Numara ya da metin yok"); return; }
+        try {
+            SmsManager sm;
+            if (Build.VERSION.SDK_INT >= 31) sm = getContext().getSystemService(SmsManager.class);
+            else sm = SmsManager.getDefault();
+            ArrayList<String> parts = sm.divideMessage(text);
+            sm.sendMultipartTextMessage(number, null, parts, null, null);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("SMS gönderilemedi: " + e.getMessage());
+        }
+    }
+
+    /* ---------- ses, pil, alarm ---------- */
+    @PluginMethod
+    public void volume(PluginCall call) {
+        try {
+            AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            int dir = call.getInt("dir", 1);
+            int steps = call.getInt("steps", 2);
+            for (int k = 0; k < steps; k++) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, k == steps - 1 ? AudioManager.FLAG_SHOW_UI : 0);
+            }
+            JSObject r = new JSObject();
+            r.put("level", am.getStreamVolume(AudioManager.STREAM_MUSIC));
+            r.put("max", am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Ses ayarlanamadı: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void battery(PluginCall call) {
+        try {
+            Intent b = getContext().registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            int status = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL;
+            JSObject r = new JSObject();
+            r.put("percent", scale > 0 ? Math.round(level * 100f / scale) : level);
+            r.put("charging", charging);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Pil okunamadı: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void alarm(PluginCall call) {
+        try {
+            Intent i = new Intent(AlarmClock.ACTION_SET_ALARM);
+            i.putExtra(AlarmClock.EXTRA_HOUR, call.getInt("hour", 7));
+            i.putExtra(AlarmClock.EXTRA_MINUTES, call.getInt("minute", 0));
+            i.putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Alarm kurulamadı: " + e.getMessage());
+        }
+    }
+
+    /* ---------- uygulama aç ---------- */
+    @PluginMethod
+    public void apps(PluginCall call) {
+        try {
+            PackageManager pm = getContext().getPackageManager();
+            Intent main = new Intent(Intent.ACTION_MAIN, null);
+            main.addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> list = pm.queryIntentActivities(main, 0);
+            JSArray arr = new JSArray();
+            for (ResolveInfo ri : list) {
+                JSObject o = new JSObject();
+                o.put("label", ri.loadLabel(pm).toString());
+                o.put("pkg", ri.activityInfo.packageName);
+                arr.put(o);
+            }
+            JSObject r = new JSObject();
+            r.put("list", arr);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Uygulamalar okunamadı: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void launch(PluginCall call) {
+        try {
+            String pkg = call.getString("pkg", "");
+            Intent i = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null) { call.reject("Uygulama açılamadı"); return; }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Uygulama açılamadı: " + e.getMessage());
+        }
+    }
+}

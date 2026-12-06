@@ -1,0 +1,308 @@
+/* UMAY sesli komutlar: "Konuş" düğmesine basınca dinler, komutu anlar, gerekirse sesli onay ister.
+   Yalnızca Android uygulamasında (yerel eklenti varken) çalışır. Komut çözümleme kısmı saf JS'tir ve Node'da test edilir. */
+(function (root) {
+  'use strict';
+
+  /* ---------- metin yardımcıları ---------- */
+  function norm(s) {
+    return String(s || '').replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase()
+      .replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c')
+      .replace(/[âä]/g, 'a').replace(/î/g, 'i').replace(/û/g, 'u')
+      .replace(/['’`´]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+  function toks(raw) {
+    const out = [];
+    String(raw || '').trim().split(/\s+/).forEach((w) => { const n = norm(w); if (n) out.push({ n, raw: w }); });
+    return out;
+  }
+  const ONES = { bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9 };
+  const TENS = { on: 10, yirmi: 20, otuz: 30, kirk: 40, elli: 50, altmis: 60, yetmis: 70, seksen: 80, doksan: 90 };
+  const ONE_W = ['sıfır', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz'];
+  const TEN_W = ['', 'on', 'yirmi', 'otuz', 'kırk', 'elli', 'altmış', 'yetmiş', 'seksen', 'doksan'];
+  function numWord(n) {
+    n = Math.round(n);
+    if (n >= 100) return 'yüz';
+    if (n < 10) return ONE_W[n];
+    return TEN_W[Math.floor(n / 10)] + (n % 10 ? ' ' + ONE_W[n % 10] : '');
+  }
+  // "yedi otuz", "on iki", "yedi buçuk" gibi kelimeli sayıları okur: [değer, tüketilen] ya da null
+  function readNum(t, i) {
+    let v = 0, k = i, got = false;
+    if (t[k] in TENS) { v = TENS[t[k]]; k++; got = true; }
+    if (t[k] in ONES) { v += ONES[t[k]]; k++; got = true; }
+    return got ? [v, k - i] : null;
+  }
+
+  /* ---------- rehber / uygulama eşleştirme ---------- */
+  function stems(w) {
+    const out = [];
+    for (let k = 0; k <= 4; k++) { const s = w.slice(0, w.length - k); if (s.length >= 3) out.push(s); }
+    if (!out.length) out.push(w);
+    return out;
+  }
+  function scoreName(qWords, name) {
+    const cw = norm(name).split(' ').filter(Boolean);
+    if (!cw.length) return 0;
+    let sc = 0;
+    for (const q of qWords) {
+      let best = 0;
+      for (const c of cw) for (const s of stems(q)) {
+        if (c.startsWith(s)) { const v = s.length - 0.5 * (c.length - s.length); if (v > best) best = v; }
+      }
+      if (best <= 0) return 0;
+      sc += best;
+    }
+    return sc - 0.3 * Math.max(0, cw.length - qWords.length);
+  }
+  /* items: [{name, ...}] -> eşleşenler, iyiden kötüye (aynı isimli kayıtlar tek sayılır). */
+  function matchNames(query, items) {
+    const q = norm(query).split(' ').filter(Boolean);
+    if (!q.length) return [];
+    const seen = new Map();
+    for (const it of items) {
+      const sc = scoreName(q, it.name || it.label || '');
+      if (sc <= 0) continue;
+      const key = norm(it.name || it.label);
+      if (!seen.has(key) || seen.get(key).score < sc) seen.set(key, { item: it, score: sc });
+    }
+    return Array.from(seen.values()).sort((a, b) => b.score - a.score);
+  }
+  /* Rehberde en iyi eşleşme: {best} ya da {ambiguous:[...]} ya da {} */
+  function pickBest(query, items) {
+    const m = matchNames(query, items);
+    if (!m.length) return {};
+    const top = m.filter((x) => m[0].score - x.score < 0.01);
+    if (top.length > 1) return { ambiguous: top.slice(0, 3).map((x) => x.item) };
+    return { best: m[0].item };
+  }
+
+  /* ---------- komut çözümleme ---------- */
+  const FILLER = new Set(['lutfen', 'bana', 'beni', 'su', 'bir']);
+  const CALL_V = new Set(['ara', 'arar', 'arayabilir', 'arasana', 'arayin', 'aramak', 'arasan', 'arayalim']);
+  const SMS_N = new Set(['mesaj', 'sms', 'mesaji', 'mesajini', 'mesaja']);
+  const SMS_V = new Set(['gonder', 'gonderir', 'gonderebilir', 'gonderin', 'at', 'atar', 'atabilir', 'atsana', 'yaz', 'yazar', 'yazabilir', 'yolla', 'yollar', 'yollayabilir', 'gonderelim', 'atalim']);
+  const OPEN_V = new Set(['ac', 'baslat', 'calistir']);
+  const APP_W = new Set(['uygulamasini', 'uygulamasi', 'uygulama', 'programini', 'programi', 'lutfen', 'bana', 'bir', 'su']);
+
+  function parseAlarmTime(T, t) {
+    let h = null, m = 0;
+    const digits = t.match(/\d+/g);
+    if (digits) {
+      const a = parseInt(digits[0], 10);
+      if (digits.length >= 2) { h = a; m = parseInt(digits[1], 10); }
+      else if (a >= 100 && a <= 2359) { h = Math.floor(a / 100); m = a % 100; }
+      else h = a;
+    } else {
+      const w = t.split(' ');
+      for (let i = 0; i < w.length; i++) {
+        if (w[i] === 'bir' && w[i + 1] === 'alarm') continue;
+        const r = readNum(w, i);
+        if (!r) continue;
+        h = r[0]; i += r[1];
+        if (w[i] === 'bucuk') m = 30;
+        else { const r2 = readNum(w, i); if (r2) m = r2[0]; }
+        break;
+      }
+    }
+    if (h === null) return { hour: null, minute: 0 };
+    if (/\b(aksam|ogleden sonra|gece)\b/.test(t) && h >= 1 && h < 12) h += 12;
+    if (h > 23 || m > 59) return { hour: null, minute: 0 };
+    return { hour: h, minute: m };
+  }
+
+  function parse(raw) {
+    const T = toks(raw);
+    const t = T.map((x) => x.n).join(' ');
+    if (!t) return { type: 'none' };
+    if (/^(iptal|vazgec|bos ver|kapat|dur)$/.test(t)) return { type: 'cancel' };
+    if (/neler yapabilirsin|ne yapabilirsin|nasil kullan|komutlar|yardim/.test(t)) return { type: 'help' };
+    if (/\balarm/.test(t)) return Object.assign({ type: 'alarm' }, parseAlarmTime(T, t));
+    if (/saat kac|saati soyle|su an saat|saat ne/.test(t)) return { type: 'time' };
+    if (/bugun gunlerden|gunlerden ne|bugun ayin|bugunun tarihi|tarih(i)? (ne|soyle)|bugun tarih/.test(t)) return { type: 'date' };
+    if (/\b(pil|sarj|batarya)/.test(t)) return { type: 'battery' };
+    if (/\bses(i|ini)?\s+(ac|yukselt|artir|arttir|cogalt)/.test(t)) return { type: 'volume', dir: 1 };
+    if (/\bses(i|ini)?\s+(kis|azalt|dusur)/.test(t)) return { type: 'volume', dir: -1 };
+
+    // mesaj
+    const si = T.findIndex((x) => SMS_N.has(x.n));
+    if (si >= 0) {
+      let sj = -1;
+      for (let j = si + 1; j < T.length; j++) if (SMS_V.has(T[j].n)) { sj = j; break; }
+      if (sj < 0 && si > 0) { for (let j = 0; j < si; j++) if (SMS_V.has(T[j].n)) { sj = j; break; } }
+      let nameT = T.slice(0, si).filter((x) => !FILLER.has(x.n) && !SMS_V.has(x.n));
+      let textT = [];
+      if (sj > si) textT = T.slice(sj + 1);
+      if (!nameT.length && sj >= 0) {            // "mesaj gönder Ahmet'e geliyorum"
+        const rest = T.slice(sj + 1);
+        if (rest.length) { nameT = [rest[0]]; textT = rest.slice(1); }
+      }
+      return { type: 'sms', name: nameT.map((x) => x.n).join(' '), text: textT.map((x) => x.raw).join(' ').trim() };
+    }
+    // arama
+    const ci = T.findIndex((x) => CALL_V.has(x.n));
+    if (ci >= 0) {
+      let nameT = T.slice(0, ci).filter((x) => !FILLER.has(x.n));
+      if (!nameT.length) nameT = T.slice(ci + 1).filter((x) => !FILLER.has(x.n));
+      return { type: 'call', name: nameT.map((x) => x.n).join(' ') };
+    }
+    // uygulama aç
+    const oi = T.findIndex((x) => OPEN_V.has(x.n));
+    if (oi >= 0 && (oi === T.length - 1 || oi === 0)) {
+      const nameT = (oi === 0 ? T.slice(1) : T.slice(0, oi)).filter((x) => !APP_W.has(x.n));
+      if (nameT.length) return { type: 'open', name: nameT.map((x) => x.n).join(' ') };
+    }
+    if (/^(merhaba|selam|gunaydin|iyi gunler|iyi aksamlar|iyi geceler)/.test(t)) return { type: 'hello' };
+    if (/tesekkur|sag ol/.test(t)) return { type: 'thanks' };
+    if (/\bkimsin|adin ne/.test(t)) return { type: 'who' };
+    if (/nasilsin/.test(t)) return { type: 'how' };
+    return { type: 'unknown', text: raw };
+  }
+
+  function yesNo(raw) {
+    const t = norm(raw);
+    if (/\b(hayir|iptal|vazgec|olmaz|yapma|istemiyorum|dur)\b/.test(t)) return false;
+    if (/\b(evet|tamam|olur|onay|onayliyorum|onayla|gonder|ara|yolla|aynen|dogru|peki)\b/.test(t)) return true;
+    return null;
+  }
+
+  const U = { available: false, active: false, norm, parse, yesNo, matchNames, pickBest, numWord };
+  root.UmayCmd = U;
+  if (typeof module !== 'undefined' && module.exports) { module.exports = U; return; }
+
+  /* ---------- tarayıcı / uygulama tarafı ---------- */
+  const N = () => root.Capacitor && root.Capacitor.isNativePlatform && root.Capacitor.isNativePlatform() && root.Capacitor.Plugins && root.Capacitor.Plugins.UmayNative;
+  const A = () => root.UmayApp;
+  let busy = false, contactCache = null, contactAt = 0, btn = null;
+
+  function say(text) {
+    A().show(text);
+    return new Promise((res) => {
+      let d = false; const f = () => { if (!d) { d = true; res(); } };
+      let ok = false; try { ok = A().say(text, f); } catch (e) { ok = false; }
+      if (!ok) f();
+      setTimeout(f, 20000);
+    });
+  }
+  function vib() { try { if (navigator.vibrate) navigator.vibrate(70); } catch (e) {} }
+  async function listenOnce() {
+    vib(); A().show('Dinleniyor…');
+    let offline = !navigator.onLine;
+    try {
+      const r = await N().listen({ lang: 'tr-TR', offline });
+      return (r && r.text) || '';
+    } catch (e) {
+      if (offline) { const r2 = await N().listen({ lang: 'tr-TR', offline: false }); return (r2 && r2.text) || ''; }
+      throw e;
+    }
+  }
+  async function listen() {
+    let t = await listenOnce();
+    if (!t) { await say('Sizi duyamadım. Tekrar söyler misiniz?'); t = await listenOnce(); }
+    if (t) A().show('“' + t + '”');
+    return t;
+  }
+  async function ask(q) {
+    await say(q);
+    let t = await listenOnce(); let r = yesNo(t);
+    if (r === null) { await say('Evet ya da hayır der misiniz?'); t = await listenOnce(); r = yesNo(t); }
+    return r === true;
+  }
+  async function contacts() {
+    if (contactCache && Date.now() - contactAt < 300000) return contactCache;
+    const r = await N().contacts(); contactCache = r.list || []; contactAt = Date.now(); return contactCache;
+  }
+  async function pickContact(query) {
+    const list = await contacts();
+    let r = pickBest(query, list);
+    if (r.ambiguous) {
+      const names = r.ambiguous.map((c) => c.name);
+      await say('Hangisi: ' + names.join(', mı ') + ' mı?');
+      const t = await listen(); if (!t) return null;
+      r = pickBest(t, r.ambiguous);
+      if (r.ambiguous) r = { best: r.ambiguous[0] };
+    }
+    if (!r.best) { await say(query ? query + ' adında bir kişi bulamadım.' : 'Kişiyi bulamadım.'); return null; }
+    return r.best;
+  }
+  function timeWords(h, m) { return numWord(h) + (m ? ' ' + numWord(m) : (h === 0 ? '' : '')); }
+
+  async function converse() {
+    const n = N();
+    const text = await listen();
+    if (!text) return;
+    const c = parse(text);
+    switch (c.type) {
+      case 'cancel': case 'none': return say('Tamam.');
+      case 'help': return say('Şunları yapabilirim: birini arayabilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.');
+      case 'hello': return say('Merhaba, size nasıl yardımcı olabilirim?');
+      case 'thanks': return say('Rica ederim.');
+      case 'who': return say('Ben UMAY, görme engelliler için yön bulma asistanıyım.');
+      case 'how': return say('İyiyim, teşekkür ederim. Size nasıl yardımcı olabilirim?');
+      case 'time': { const d = new Date(); return say('Saat ' + timeWords(d.getHours(), d.getMinutes()) + (d.getMinutes() ? '.' : ' tam.')); }
+      case 'date': {
+        const d = new Date();
+        const mon = d.toLocaleDateString('tr-TR', { month: 'long' }), wd = d.toLocaleDateString('tr-TR', { weekday: 'long' });
+        return say('Bugün ' + numWord(d.getDate()) + ' ' + mon + ', ' + wd + '.');
+      }
+      case 'battery': { const b = await n.battery(); return say('Pil yüzde ' + numWord(b.percent) + (b.charging ? ', şarj oluyor.' : '.')); }
+      case 'volume': { await n.volume({ dir: c.dir, steps: 2 }); return say(c.dir > 0 ? 'Ses artırıldı.' : 'Ses azaltıldı.'); }
+      case 'alarm': {
+        let h = c.hour, m = c.minute;
+        if (h === null) {
+          await say('Saat kaça kurayım?');
+          const t = await listen(); if (!t) return;
+          const r = parse('alarm ' + t); if (r.hour === null) return say('Saati anlayamadım.');
+          h = r.hour; m = r.minute;
+        }
+        await n.alarm({ hour: h, minute: m });
+        return say('Alarm ' + timeWords(h, m) + ' için kuruldu.');
+      }
+      case 'open': {
+        const r = await n.apps(); const b = pickBest(c.name, (r.list || []).map((x) => ({ name: x.label, pkg: x.pkg })));
+        const app = b.best || (b.ambiguous && b.ambiguous[0]);
+        if (!app) return say('Uygulamayı bulamadım.');
+        await say(app.name + ' açılıyor.'); return n.launch({ pkg: app.pkg });
+      }
+      case 'call': {
+        let q = c.name;
+        if (!q) { await say('Kimi arayayım?'); q = await listen(); if (!q) return; }
+        const p = await pickContact(q); if (!p) return;
+        if (await ask(p.name + ' aranıyor. Onaylıyor musunuz?')) { await say(p.name + ' aranıyor.'); return n.call({ number: p.number }); }
+        return say('Tamam, vazgeçtim.');
+      }
+      case 'sms': {
+        let q = c.name, msg = c.text;
+        if (!q) { await say('Kime mesaj göndereyim?'); q = await listen(); if (!q) return; }
+        const p = await pickContact(q); if (!p) return;
+        if (!msg) { await say('Mesajınız nedir?'); msg = await listen(); if (!msg) return; }
+        if (await ask(p.name + ' kişisine şu mesaj gönderilecek: ' + msg + '. Göndereyim mi?')) { await n.sms({ number: p.number, text: msg }); return say('Mesaj gönderildi.'); }
+        return say('Tamam, mesajı göndermedim.');
+      }
+      default:
+        return say('Bu komutu anlayamadım. Örneğin: Ahmet\'i ara, anneme mesaj gönder, saat kaç.');
+    }
+  }
+
+  async function run() {
+    if (busy) return;
+    const app = A(), n = N(); if (!app || !n) return;
+    if (!app.running()) { app.status('Önce Başlat\'a basın.', true); return; }
+    busy = true; U.active = true; if (btn) { btn.disabled = true; btn.textContent = 'Dinleniyor…'; }
+    try { app.stopSpeech(); await converse(); }
+    catch (e) {
+      const msg = String((e && e.message) || e);
+      app.status('Komut hatası: ' + msg, true);
+      try { await say(/izni/i.test(msg) ? 'Bunun için izin gerekiyor. Lütfen izin verin.' : 'Bir sorun oldu.'); } catch (e2) {}
+    } finally {
+      busy = false; U.active = false; if (btn) { btn.disabled = false; btn.textContent = 'Konuş'; }
+    }
+  }
+
+  function init() {
+    btn = document.getElementById('talk');
+    if (!btn || !N()) return;
+    U.available = true; btn.hidden = false;
+    btn.addEventListener('click', run);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})(typeof window !== 'undefined' ? window : globalThis);

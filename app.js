@@ -64,14 +64,15 @@
   if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
   let speaking = false, speakUntil = 0, speakingUrgent = false, pendingText = null;
   function isSpeaking() { if (speaking && performance.now() > speakUntil) { speaking = false; speakingUrgent = false; } return speaking; }
-  function speak(text, urgent) {
+  function speak(text, urgent, onend) {
     if (!S.speakOn) return false;
+    const fin = () => { if (onend) { const f = onend; onend = null; try { f(); } catch (e) {} } };
     // 1) Doğal ses (Antalia, çevrimdışı) hazırsa onu kullan; değilse ya da hata verirse telefonun sesine düş.
     const V = window.UmayVoice;
     if (V && S.natural && V.ready && !V.failed) {
       if (speaking && 'speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
       speaking = true; speakingUrgent = !!urgent; speakUntil = performance.now() + 20000;   // güvenlik süresi; asıl bitiş onend ile
-      const ok = V.speak(text, () => { speaking = false; speakingUrgent = false; speakUntil = 0; if (speaker) speaker.touch(performance.now()); });
+      const ok = V.speak(text, () => { speaking = false; speakingUrgent = false; speakUntil = 0; if (speaker) speaker.touch(performance.now()); fin(); });
       if (ok) return true;
       speaking = false; speakingUrgent = false; speakUntil = 0;
     }
@@ -84,7 +85,7 @@
     const est = Math.max(1500, (text.length * 95) / (S.rate || 1) + 900);
     speakUntil = performance.now() + est; speaking = true; speakingUrgent = !!urgent;
     const done = () => { speaking = false; speakingUrgent = false; speakUntil = 0; if (speaker) speaker.touch(performance.now()); };
-    u.onend = u.onerror = done;
+    u.onend = u.onerror = () => { done(); fin(); };
     speechSynthesis.speak(u); return true;
   }
   el.test.addEventListener('click', () => {
@@ -258,6 +259,19 @@
   }
   el.go.addEventListener('click', () => { running ? stop() : start(); });
 
+  /* sesli komut modülü (voice-cmd.js) için küçük köprü */
+  window.UmayApp = {
+    running: () => running,
+    show: (t) => setSay(t),
+    status: (t, err) => setStatus(t, err),
+    say: (t, cb) => { const p = S.speakOn; S.speakOn = true; try { return speak(t, false, cb); } finally { S.speakOn = p; } },
+    stopSpeech: () => {
+      if (window.UmayVoice) UmayVoice.stop();
+      try { speechSynthesis.cancel(); } catch (e) {}
+      speaking = false; speakingUrgent = false; speakUntil = 0;
+    }
+  };
+
   async function loop() {
     let tickN = 0;
     while (running) {
@@ -280,6 +294,7 @@
   }
 
   function handleSpeech(dets) {
+    if (window.UmayCmd && window.UmayCmd.active) return;   // sesli komut konuşması sürerken nesne uyarısı okunmaz
     const now = performance.now();
     const cands = C.candidates(dets, cfg.classes, el.video.videoWidth, el.video.videoHeight, NEAR);
     speaker.repeatMs = S.rep * 1000;

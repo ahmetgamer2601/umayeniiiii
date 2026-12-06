@@ -36,6 +36,7 @@ header span{display:block;font-size:12px;color:var(--mute);letter-spacing:.02em}
 button{font:inherit;color:inherit;border:0;border-radius:14px;padding:16px 18px;font-weight:700;font-size:18px;cursor:pointer;min-height:56px;-webkit-tap-highlight-color:transparent}
 button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .go{flex:1;background:linear-gradient(135deg,#5b6bff,#7a5cff);color:#fff}
+.go.talk{background:linear-gradient(135deg,#1fb59e,#3fd0b4);color:#04231e}
 .go.stop{background:#3a2230;color:#ffb3b3}
 .sec{background:var(--panel);border:1px solid var(--line);color:var(--fg);font-size:15px;font-weight:600;padding:12px 14px;min-height:48px;flex:1}
 .sec:disabled{opacity:.45}
@@ -78,6 +79,9 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
     <button class="go" id="go">Başlat</button>
   </div>
   <div class="row">
+    <button class="go talk" id="talk" hidden>Konuş</button>
+  </div>
+  <div class="row">
     <button class="sec" id="snap" disabled>Fotoğraf kaydet</button>
     <button class="sec" id="test">Ses testi</button>
   </div>
@@ -104,8 +108,9 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
   <p class="note">Bu bir ön denemedir; güvenlik amacıyla tek başına güvenilmemelidir. Ekran açık kalmalı. Görüntü cihazınızdan çıkmaz, her şey telefonda işlenir.</p>
 </div>
 
-<script src="umay-voice.js?v=14"></script>
-<script src="core.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="umay-voice.js?v=15"></script>
+<script src="core.js?v=15"></script>
+<script src="app.js?v=15"></script>
+<script src="voice-cmd.js?v=15"></script>
 </body>
 </html>
