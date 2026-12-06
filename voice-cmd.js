@@ -40,6 +40,16 @@
     if (!out.length) out.push(w);
     return out;
   }
+  function lev(a, b) {
+    const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+    let prev = []; for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[n];
+  }
   function scoreName(qWords, name) {
     const cw = norm(name).split(' ').filter(Boolean);
     if (!cw.length) return 0;
@@ -48,6 +58,10 @@
       let best = 0;
       for (const c of cw) for (const s of stems(q)) {
         if (c.startsWith(s)) { const v = s.length - 0.5 * (c.length - s.length); if (v > best) best = v; }
+        else if (s.length >= 4) {      // tanıyıcı ismi yanlış yazmış olabilir: 1 harf farkı kabul
+          const d = lev(s, c.slice(0, s.length));
+          if (d <= (s.length >= 7 ? 2 : 1)) { const v = s.length - 1.5 * d - 0.5 * Math.max(0, c.length - s.length); if (v > best) best = v; }
+        }
       }
       if (best <= 0) return 0;
       sc += best;
@@ -69,7 +83,18 @@
   }
   /* Rehberde en iyi eşleşme: {best} ya da {ambiguous:[...]} ya da {} */
   function pickBest(query, items) {
-    const m = matchNames(query, items);
+    let m = matchNames(query, items);
+    if (!m.length) {                           // "Ali abi" gibi fazladan kelime varsa tek tek dene
+      const words = norm(query).split(' ').filter((w) => w.length >= 3);
+      if (words.length > 1) {
+        const all = new Map();
+        for (const w of words) for (const x of matchNames(w, items)) {
+          const k = norm(x.item.name || x.item.label);
+          if (!all.has(k) || all.get(k).score < x.score) all.set(k, x);
+        }
+        m = Array.from(all.values()).sort((a, b) => b.score - a.score);
+      }
+    }
     if (!m.length) return {};
     const top = m.filter((x) => m[0].score - x.score < 0.01);
     if (top.length > 1) return { ambiguous: top.slice(0, 3).map((x) => x.item) };
@@ -84,7 +109,27 @@
   const OPEN_V = new Set(['ac', 'baslat', 'calistir']);
   const APP_W = new Set(['uygulamasini', 'uygulamasi', 'uygulama', 'programini', 'programi', 'lutfen', 'bana', 'bir', 'su']);
 
-  function parseAlarmTime(T, t) {
+  const SUFFIX = /(ye|ya|de|da|te|ta|e|a)$/;
+  function stripNum(w) { if (w in ONES || w in TENS) return w; const x = w.replace(SUFFIX, ''); return (x in ONES || x in TENS) ? x : w; }
+  function parseAlarmTime(T, t, now) {
+    // "10 dakika sonra", "bir saat sonra", "yarım saat sonra", "bir buçuk saat sonra"
+    const w0 = t.split(' ');
+    const si = w0.indexOf('sonra');
+    if (si > 0 && (w0[si - 1] === 'dakika' || w0[si - 1] === 'dk' || w0[si - 1] === 'saat')) {
+      const unit = w0[si - 1] === 'saat' ? 60 : 1; let q = null;
+      const before = w0.slice(0, si - 1);
+      const dg = before.join(' ').match(/(\d+)\s*$/);
+      if (dg) q = parseInt(dg[1], 10);
+      else if (before[before.length - 1] === 'yarim') q = 0.5;
+      else {
+        const wl = before.map(stripNum);
+        for (let i = wl.length - 1; i >= 0; i--) { const r = readNum(wl, i); if (r && i + r[0] >= 0) { q = r[0]; if (wl[i + r[1]] && wl[i + r[1]].indexOf('bucu') === 0) q += 0.5; break; } }
+      }
+      if (q !== null && q > 0) {
+        const d = new Date((now || new Date()).getTime() + Math.round(q * unit * 60000));
+        return { hour: d.getHours(), minute: d.getMinutes(), rel: Math.round(q * unit) };
+      }
+    }
     let h = null, m = 0;
     const digits = t.match(/\d+/g);
     if (digits) {
@@ -93,13 +138,13 @@
       else if (a >= 100 && a <= 2359) { h = Math.floor(a / 100); m = a % 100; }
       else h = a;
     } else {
-      const w = t.split(' ');
+      const w = t.split(' ').map(stripNum);
       for (let i = 0; i < w.length; i++) {
         if (w[i] === 'bir' && w[i + 1] === 'alarm') continue;
         const r = readNum(w, i);
         if (!r) continue;
         h = r[0]; i += r[1];
-        if (w[i] === 'bucuk') m = 30;
+        if (w[i] && w[i].indexOf('bucu') === 0) m = 30;
         else { const r2 = readNum(w, i); if (r2) m = r2[0]; }
         break;
       }
@@ -110,13 +155,13 @@
     return { hour: h, minute: m };
   }
 
-  function parse(raw) {
+  function parse(raw, now) {
     const T = toks(raw);
     const t = T.map((x) => x.n).join(' ');
     if (!t) return { type: 'none' };
     if (/^(iptal|vazgec|bos ver|kapat|dur)$/.test(t)) return { type: 'cancel' };
     if (/neler yapabilirsin|ne yapabilirsin|nasil kullan|komutlar|yardim/.test(t)) return { type: 'help' };
-    if (/\balarm/.test(t)) return Object.assign({ type: 'alarm' }, parseAlarmTime(T, t));
+    if (/\balarm/.test(t)) return Object.assign({ type: 'alarm' }, parseAlarmTime(T, t, now));
     if (/saat kac|saati soyle|su an saat|saat ne/.test(t)) return { type: 'time' };
     if (/bugun gunlerden|gunlerden ne|bugun ayin|bugunun tarihi|tarih(i)? (ne|soyle)|bugun tarih/.test(t)) return { type: 'date' };
     if (/\b(pil|sarj|batarya)/.test(t)) return { type: 'battery' };
@@ -183,17 +228,32 @@
       setTimeout(f, 20000);
     });
   }
+  function saveLog(rec) {
+    try {
+      const a = JSON.parse(localStorage.getItem('umay.cmdlog') || '[]'); a.push(rec);
+      localStorage.setItem('umay.cmdlog', JSON.stringify(a.slice(-40)));
+    } catch (e) {}
+  }
+  U.getLog = function () { try { return localStorage.getItem('umay.cmdlog') || '[]'; } catch (e) { return '[]'; } };
   function vib() { try { if (navigator.vibrate) navigator.vibrate(70); } catch (e) {} }
+  let lastAlts = [], logRec = null;
+  const CMD_WORDS = ['ara', 'mesaj gönder', 'alarm kur', 'saat kaç', 'sesi aç', 'sesi kıs', 'evet', 'hayır', 'tamam', 'iptal', 'pil ne kadar'];
+  function bias() {
+    const names = (contactCache || []).slice(0, 150).map((c) => c.name).filter(Boolean);
+    return names.concat(CMD_WORDS);
+  }
   async function listenOnce() {
     vib(); A().show('Dinleniyor…');
-    let offline = !navigator.onLine;
-    try {
-      const r = await N().listen({ lang: 'tr-TR', offline });
-      return (r && r.text) || '';
-    } catch (e) {
-      if (offline) { const r2 = await N().listen({ lang: 'tr-TR', offline: false }); return (r2 && r2.text) || ''; }
-      throw e;
+    const t0 = Date.now(); let offline = !navigator.onLine, r;
+    try { r = await N().listen({ lang: 'tr-TR', offline, bias: bias() }); }
+    catch (e) {
+      if (offline) r = await N().listen({ lang: 'tr-TR', offline: false, bias: bias() });
+      else throw e;
     }
+    const alts = ((r && r.alternatives) || []).filter(Boolean);
+    lastAlts = alts.length ? alts : (r && r.text ? [r.text] : []);
+    if (logRec) logRec.listen.push({ ms: Date.now() - t0, heard: lastAlts.slice(0, 3), offline });
+    return (r && r.text) || '';
   }
   async function listen() {
     let t = await listenOnce();
@@ -204,24 +264,28 @@
   async function ask(q) {
     await say(q);
     let t = await listenOnce(); let r = yesNo(t);
-    if (r === null) { await say('Evet ya da hayır der misiniz?'); t = await listenOnce(); r = yesNo(t); }
+    if (r === null && lastAlts.length) for (const a of lastAlts) { r = yesNo(a); if (r !== null) break; }
+    if (r === null) { await say('Evet ya da hayır der misiniz?'); t = await listenOnce(); r = yesNo(t); if (r === null) for (const a of lastAlts) { r = yesNo(a); if (r !== null) break; } }
     return r === true;
   }
   async function contacts() {
     if (contactCache && Date.now() - contactAt < 300000) return contactCache;
     const r = await N().contacts(); contactCache = r.list || []; contactAt = Date.now(); return contactCache;
   }
-  async function pickContact(query) {
+  async function pickContact(queries) {
+    const qs = (Array.isArray(queries) ? queries : [queries]).filter(Boolean);
     const list = await contacts();
-    let r = pickBest(query, list);
+    if (!list.length) { await say('Rehberinize erişemedim ya da rehber boş. Rehber iznini kontrol edin.'); return null; }
+    let r = {};
+    for (const q of qs) { r = pickBest(q, list); if (r.best || r.ambiguous) break; }
     if (r.ambiguous) {
       const names = r.ambiguous.map((c) => c.name);
       await say('Hangisi: ' + names.join(', mı ') + ' mı?');
       const t = await listen(); if (!t) return null;
-      r = pickBest(t, r.ambiguous);
-      if (r.ambiguous) r = { best: r.ambiguous[0] };
+      let r2 = {}; for (const q of [t].concat(lastAlts)) { r2 = pickBest(q, r.ambiguous); if (r2.best || r2.ambiguous) break; }
+      r = r2.best ? r2 : { best: (r2.ambiguous || r.ambiguous)[0] };
     }
-    if (!r.best) { await say(query ? query + ' adında bir kişi bulamadım.' : 'Kişiyi bulamadım.'); return null; }
+    if (!r.best) { await say((qs[0] ? qs[0] + ' adında ' : '') + 'bir kişi bulamadım.'); return null; }
     return r.best;
   }
   function timeWords(h, m) { return numWord(h) + (m ? ' ' + numWord(m) : (h === 0 ? '' : '')); }
@@ -230,7 +294,12 @@
     const n = N();
     const text = await listen();
     if (!text) return;
-    const c = parse(text);
+    // Tanıyıcının verdiği diğer olasılıklara da bak: ilk anlamlı komutu seç
+    const alts = [text].concat(lastAlts.filter((a) => a !== text));
+    let c = parse(text), names = [];
+    for (const a of alts) { const p = parse(a); if (c.type === 'unknown' || c.type === 'none') { if (p.type !== 'unknown' && p.type !== 'none') c = p; } }
+    for (const a of alts) { const p = parse(a); if (p.type === c.type && p.name) names.push(p.name); }
+    if (logRec) { logRec.type = c.type; logRec.heard = alts.slice(0, 3); }
     switch (c.type) {
       case 'cancel': case 'none': return say('Tamam.');
       case 'help': return say('Şunları yapabilirim: birini arayabilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.');
@@ -251,11 +320,11 @@
         if (h === null) {
           await say('Saat kaça kurayım?');
           const t = await listen(); if (!t) return;
-          const r = parse('alarm ' + t); if (r.hour === null) return say('Saati anlayamadım.');
+          const r = parse('alarm ' + t); if (r.hour === null && lastAlts.length) { for (const a of lastAlts) { const r2 = parse('alarm ' + a); if (r2.hour !== null) { Object.assign(r, r2); break; } } } if (r.hour === null) return say('Saati anlayamadım.');
           h = r.hour; m = r.minute;
         }
         await n.alarm({ hour: h, minute: m });
-        return say('Alarm ' + timeWords(h, m) + ' için kuruldu.');
+        return say(c.rel ? numWord(c.rel >= 60 && c.rel % 60 === 0 ? c.rel / 60 : c.rel) + (c.rel >= 60 && c.rel % 60 === 0 ? ' saat' : ' dakika') + ' sonrasına alarm kuruldu.' : 'Alarm ' + timeWords(h, m) + ' için kuruldu.');
       }
       case 'open': {
         const r = await n.apps(); const b = pickBest(c.name, (r.list || []).map((x) => ({ name: x.label, pkg: x.pkg })));
@@ -266,14 +335,14 @@
       case 'call': {
         let q = c.name;
         if (!q) { await say('Kimi arayayım?'); q = await listen(); if (!q) return; }
-        const p = await pickContact(q); if (!p) return;
-        if (await ask(p.name + ' aranıyor. Onaylıyor musunuz?')) { await say(p.name + ' aranıyor.'); return n.call({ number: p.number }); }
+        const p = await pickContact(c.name ? names : [q]); if (!p) return;
+        if (await ask(p.name + ' aranıyor. Onaylıyor musunuz?')) { return n.call({ number: p.number }); }
         return say('Tamam, vazgeçtim.');
       }
       case 'sms': {
         let q = c.name, msg = c.text;
         if (!q) { await say('Kime mesaj göndereyim?'); q = await listen(); if (!q) return; }
-        const p = await pickContact(q); if (!p) return;
+        const p = await pickContact(c.name ? names : [q]); if (!p) return;
         if (!msg) { await say('Mesajınız nedir?'); msg = await listen(); if (!msg) return; }
         if (await ask(p.name + ' kişisine şu mesaj gönderilecek: ' + msg + '. Göndereyim mi?')) { await n.sms({ number: p.number, text: msg }); return say('Mesaj gönderildi.'); }
         return say('Tamam, mesajı göndermedim.');
@@ -288,12 +357,19 @@
     const app = A(), n = N(); if (!app || !n) return;
     if (!app.running()) { app.status('Önce Başlat\'a basın.', true); return; }
     busy = true; U.active = true; if (btn) { btn.disabled = true; btn.textContent = 'Dinleniyor…'; }
-    try { app.stopSpeech(); await converse(); }
+    const t0 = Date.now(); logRec = { at: new Date().toISOString(), listen: [] };
+    try {
+      app.stopSpeech();
+      if (!contactCache) { try { await contacts(); } catch (e) {} }   // isim ipuçları için; izin ilk seferde istenir
+      await converse();
+    }
     catch (e) {
       const msg = String((e && e.message) || e);
+      if (logRec) logRec.error = msg;
       app.status('Komut hatası: ' + msg, true);
       try { await say(/izni/i.test(msg) ? 'Bunun için izin gerekiyor. Lütfen izin verin.' : 'Bir sorun oldu.'); } catch (e2) {}
     } finally {
+      if (logRec) { logRec.totalMs = Date.now() - t0; saveLog(logRec); logRec = null; }
       busy = false; U.active = false; if (btn) { btn.disabled = false; btn.textContent = 'Konuş'; }
     }
   }
@@ -303,6 +379,8 @@
     if (!btn || !N()) return;
     U.available = true; btn.hidden = false;
     btn.addEventListener('click', run);
+    const lb = document.getElementById('cmdlog'), lbox = document.getElementById('cmdlogbox');
+    if (lb && lbox) lb.addEventListener('click', () => { lbox.hidden = false; lbox.value = U.getLog(); lbox.focus(); lbox.select(); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(typeof window !== 'undefined' ? window : globalThis);

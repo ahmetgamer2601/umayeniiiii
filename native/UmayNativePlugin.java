@@ -80,6 +80,14 @@ public class UmayNativePlugin extends Plugin {
         final Context ctx = getContext();
         final String lang = call.getString("lang", "tr-TR");
         final boolean offline = Boolean.TRUE.equals(call.getBoolean("offline", false));
+        final ArrayList<String> bias = new ArrayList<String>();
+        JSArray biasArr = call.getArray("bias");
+        if (biasArr != null) {
+            for (int k = 0; k < biasArr.length() && k < 200; k++) {
+                String b = biasArr.optString(k, "");
+                if (b != null && !b.isEmpty()) bias.add(b);
+            }
+        }
         getActivity().runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -121,6 +129,8 @@ public class UmayNativePlugin extends Plugin {
                     i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline);
                     i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L);
                     i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L);
+                    // Android 13+: rehberdeki isimleri tanıyıcıya ipucu olarak ver (isim doğruluğunu artırır)
+                    if (Build.VERSION.SDK_INT >= 33 && !bias.isEmpty()) i.putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", bias);
                     rec.startListening(i);
                 } catch (Exception e) {
                     call.reject("Dinleme başlatılamadı: " + e.getMessage());
