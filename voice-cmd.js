@@ -296,16 +296,9 @@
   }
   function timeWords(h, m) { return numWord(h) + (m ? ' ' + numWord(m) : (h === 0 ? '' : '')); }
 
-  async function converse() {
+  /* Komutu çalıştırır. true dönerse sohbet sürer (cevaptan sonra yeniden dinlenir). */
+  async function runCmd(c, names) {
     const n = N();
-    const text = await listen();
-    if (!text) return;
-    // Tanıyıcının verdiği diğer olasılıklara da bak: ilk anlamlı komutu seç
-    const alts = [text].concat(lastAlts.filter((a) => a !== text));
-    let c = parse(text), names = [];
-    for (const a of alts) { const p = parse(a); if (c.type === 'unknown' || c.type === 'none') { if (p.type !== 'unknown' && p.type !== 'none') c = p; } }
-    for (const a of alts) { const p = parse(a); if (p.type === c.type && p.name) names.push(p.name); }
-    if (logRec) { logRec.type = c.type; logRec.heard = alts.slice(0, 3); }
     switch (c.type) {
       case 'cancel': case 'none': return say('Tamam.');
       case 'help': return say('Şunları yapabilirim: birini arayabilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.');
@@ -353,8 +346,88 @@
         if (await ask(p.name + ' kişisine şu mesaj gönderilecek: ' + msg + '. Göndereyim mi?')) { await n.sms({ number: p.number, text: msg }); return say('Mesaj gönderildi.'); }
         return say('Tamam, mesajı göndermedim.');
       }
+      case 'chat':
+        await say(c.reply || 'Bunu tam anlayamadım, tekrar söyler misiniz?');
+        return true;
+      case 'navigate': {
+        let d = c.dest;
+        if (!d) { await say('Nereye gitmek istiyorsunuz?'); d = await listen(); if (!d) return false; }
+        await say(d + ' için yol tarifi açılıyor.');
+        await n.navigate({ dest: d });
+        return false;
+      }
+      case 'translate': {
+        let reply = c.reply, code = c.code || 'en';
+        if (!c.text) {
+          await say('Neyi çevireyim?');
+          const t = await listen(); if (!t) return false;
+          if (!(window.UmayAI && UmayAI.available)) { await say('Çeviri için internet gerekiyor.'); return false; }
+          const r = await UmayAI.ask('"' + t + '" cümlesini ' + (c.lang || 'İngilizce') + ' diline çevir.');
+          reply = r.reply; code = r.target_code || code;
+        }
+        A().show(reply || '');
+        if (!reply) { await say('Çeviremedim.'); return false; }
+        if (/^tr/i.test(code)) await say(reply); else { try { await N().speak({ text: reply, lang: code }); } catch (e) { await say('Çeviri ekranda: ' + reply); } }
+        return true;
+      }
       default:
-        return say('Bu komutu anlayamadım. Örneğin: Ahmet\'i ara, anneme mesaj gönder, saat kaç.');
+        if (window.UmayAI && !UmayAI.key) return say('Bu komutu anlayamadım. Örneğin: Ahmet\'i ara, anneme mesaj gönder, saat kaç.');
+        return say(navigator.onLine === false ? 'İnternet olmadığı için bunu anlayamadım. Basit komutları söyleyebilirsiniz: ara, mesaj gönder, saat kaç, alarm kur.' : 'Bu komutu anlayamadım. Başka türlü söyler misiniz?');
+    }
+  }
+
+  const QUICK = new Set(['none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
+  function fromAI(r, local, names) {
+    const t = r.action;
+    const nm = (r.name || '').trim();
+    if (t === 'call') return [{ type: 'call', name: nm }, nm ? [nm].concat(names) : names];
+    if (t === 'sms') return [{ type: 'sms', name: nm, text: (r.text || '').trim() }, nm ? [nm].concat(names) : names];
+    if (t === 'alarm') {
+      if (r.minutes_from_now > 0) { const d = new Date(Date.now() + r.minutes_from_now * 60000); return [{ type: 'alarm', hour: d.getHours(), minute: d.getMinutes(), rel: r.minutes_from_now }, names]; }
+      if (Number.isInteger(r.hour) && r.hour >= 0 && r.hour <= 23) return [{ type: 'alarm', hour: r.hour, minute: Number.isInteger(r.minute) ? r.minute : 0 }, names];
+      return [{ type: 'alarm', hour: null, minute: 0 }, names];
+    }
+    if (t === 'open_app') return [{ type: 'open', name: r.app || nm }, names];
+    if (t === 'volume') return [{ type: 'volume', dir: r.direction >= 0 ? 1 : -1 }, names];
+    if (t === 'navigate') return [{ type: 'navigate', dest: r.destination || '' }, names];
+    if (t === 'translate') return [{ type: 'translate', text: (r.text || '').trim(), code: r.target_code, lang: r.target_language, reply: r.reply }, names];
+    if (t === 'chat') return [{ type: 'chat', reply: r.reply }, names];
+    return [{ type: t }, names];                       // time, date, battery, help, cancel
+  }
+
+  /* Bir cümleyi anla ve çalıştır. true: sohbet sürsün. */
+  async function handleText(text) {
+    const alts = [text].concat(lastAlts.filter((a) => a !== text));
+    let c = parse(text), names = [];
+    for (const a of alts) { const p = parse(a); if (c.type === 'unknown' || c.type === 'none') { if (p.type !== 'unknown' && p.type !== 'none') c = p; } }
+    for (const a of alts) { const p = parse(a); if (p.type === c.type && p.name) names.push(p.name); }
+    let via = 'yerel';
+    if (!QUICK.has(c.type) && window.UmayAI && UmayAI.available) {
+      try {
+        const r = await UmayAI.ask(text);
+        const m = fromAI(r, c, names); c = m[0]; names = m[1]; via = 'yapay zeka';
+        if (logRec) logRec.ai = r;
+      } catch (e) { if (logRec) logRec.aiErr = String((e && e.message) || e); }
+    }
+    if (logRec) { logRec.type = c.type; logRec.via = via; logRec.heard = alts.slice(0, 3); }
+    return (await runCmd(c, names)) === true;
+  }
+
+  async function listenQuiet() {
+    try { return await listenOnce(); } catch (e) { return ''; }
+  }
+
+  async function converse() {
+    const text = await listen();
+    if (!text) return;
+    let cur = text, turns = 0;
+    while (cur && turns < 6) {
+      const more = await handleText(cur);
+      turns++;
+      if (!more) break;
+      cur = await listenQuiet();
+      if (cur) A().show('“' + cur + '”');
+      if (cur && /^(hayir|tesekkur|sag ol|bu kadar|yeter|kapat|tamam|iptal)/.test(norm(cur))) { if (/^(tesekkur|sag ol)/.test(norm(cur))) await say('Rica ederim.'); break; }
     }
   }
 

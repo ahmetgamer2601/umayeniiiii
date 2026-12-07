@@ -24,6 +24,11 @@ jobs:
       - name: Web dosyalarını topla (ORT dahil)
         run: node scripts/prepare-www.mjs
 
+      - name: Yapay zeka anahtarı (GitHub gizli değişkeninden)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/write-ai-config.mjs
+
       - name: Android projesini oluştur
         run: npx cap add android
 

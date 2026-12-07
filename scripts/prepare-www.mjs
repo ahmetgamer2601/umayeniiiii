@@ -1,6 +1,6 @@
 // Web dosyalarını www/ klasörüne toplar ve ONNX Runtime Web 1.16.3'ü uygulamanın içine koyar (çevrimdışı çalışsın diye).
 import { cpSync, mkdirSync, rmSync, existsSync, readdirSync, renameSync, readFileSync, writeFileSync } from 'node:fs';
-const WEB = ['voice-cmd.js', 'index.html', 'app.js', 'core.js', 'umay-voice.js', 'config.json', 'yolox_umay82.onnx', 'logo.webp', 'icon-192.png', 'manifest.webmanifest'];
+const WEB = ['voice-cmd.js', 'umay-ai.js', 'index.html', 'app.js', 'core.js', 'umay-voice.js', 'config.json', 'yolox_umay82.onnx', 'logo.webp', 'icon-192.png', 'manifest.webmanifest'];
 rmSync('www', { recursive: true, force: true });
 mkdirSync('www/vendor/ort16', { recursive: true });
 for (const f of WEB) {

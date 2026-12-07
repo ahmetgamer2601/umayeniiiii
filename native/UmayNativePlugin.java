@@ -19,6 +19,8 @@ import android.provider.ContactsContract;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.telephony.SmsManager;
 
 import com.getcapacitor.JSArray;
@@ -33,6 +35,9 @@ import com.getcapacitor.annotation.PermissionCallback;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** UMAY: telefonu sesle yönetmek için küçük yerel köprü (rehber, arama, SMS, ses, alarm, uygulama açma, konuşma tanıma). */
 @CapacitorPlugin(
@@ -396,5 +401,77 @@ public class UmayNativePlugin extends Plugin {
         UmayService s = UmayService.inst;
         if (s != null) s.onMute(m); else UmayService.muted = m;
         call.resolve();
+    }
+
+    /* ---------- yabancı dilde konuşma (çeviri) ve yol tarifi ---------- */
+    private TextToSpeech xtts;
+    private boolean xttsReady = false;
+    private int xseq = 0;
+    private final Map<String, PluginCall> xpending = new ConcurrentHashMap<String, PluginCall>();
+
+    @PluginMethod
+    public void speak(final PluginCall call) {
+        if (xtts == null) {
+            xtts = new TextToSpeech(getContext().getApplicationContext(), new TextToSpeech.OnInitListener() {
+                @Override
+                public void onInit(int status) {
+                    xttsReady = status == TextToSpeech.SUCCESS;
+                    if (!xttsReady) { call.reject("Android sesi başlatılamadı"); return; }
+                    xtts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override public void onStart(String id) { }
+                        @Override public void onDone(String id) { finishX(id, null); }
+                        @Override @SuppressWarnings("deprecation") public void onError(String id) { finishX(id, "Ses çalınamadı"); }
+                        @Override public void onStop(String id, boolean interrupted) { finishX(id, null); }
+                    });
+                    doSpeak(call);
+                }
+            });
+            return;
+        }
+        if (!xttsReady) { call.reject("Android sesi hazır değil"); return; }
+        doSpeak(call);
+    }
+
+    private void finishX(String id, String err) {
+        PluginCall c = xpending.remove(id);
+        if (c == null) return;
+        if (err != null) c.reject(err); else c.resolve();
+    }
+
+    private void doSpeak(PluginCall call) {
+        String text = call.getString("text", "");
+        String lang = call.getString("lang", "tr");
+        if (text == null || text.isEmpty()) { call.resolve(); return; }
+        int r = xtts.setLanguage(Locale.forLanguageTag(lang));
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            call.reject("Bu dilde Android sesi yok: " + lang);
+            return;
+        }
+        String id = "x" + (++xseq);
+        xpending.put(id, call);
+        int rr = xtts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
+        if (rr != TextToSpeech.SUCCESS) finishX(id, "Ses çalınamadı");
+    }
+
+    @PluginMethod
+    public void navigate(PluginCall call) {
+        String dest = call.getString("dest", "");
+        if (dest == null || dest.isEmpty()) { call.reject("Hedef yok"); return; }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(dest) + "&mode=w"));
+            i.setPackage("com.google.android.apps.maps");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            try {
+                Intent i2 = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(dest)));
+                i2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i2);
+                call.resolve();
+            } catch (Exception e2) {
+                call.reject("Harita açılamadı: " + e2.getMessage());
+            }
+        }
     }
 }
