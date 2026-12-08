@@ -4,14 +4,14 @@
 (function (root) {
   'use strict';
   const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
-  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'chat', 'help', 'cancel'];
+  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'chat', 'help', 'cancel'];
   const SCHEMA = {
     type: 'OBJECT',
     properties: {
       action: { type: 'STRING', enum: ACTIONS },
       name: { type: 'STRING' }, text: { type: 'STRING' },
       hour: { type: 'INTEGER' }, minute: { type: 'INTEGER' }, minutes_from_now: { type: 'INTEGER' },
-      app: { type: 'STRING' }, direction: { type: 'INTEGER' }, destination: { type: 'STRING' },
+      app: { type: 'STRING' }, query: { type: 'STRING' }, direction: { type: 'INTEGER' }, destination: { type: 'STRING' },
       target_language: { type: 'STRING' }, target_code: { type: 'STRING' },
       reply: { type: 'STRING' }
     },
@@ -28,6 +28,9 @@ Her cümle için JSON ile TEK bir eylem seç:
 - time, date, battery: saat, tarih, pil durumu.
 - navigate: yol tarifi/navigasyon. destination = gidilecek yer.
 - translate: çeviri. text = çevrilecek metin (kullanıcı söylemediyse boş bırak), target_language = hedef dilin Türkçe adı (ör. "İngilizce"), target_code = BCP-47 kodu (ör. "en"), reply = SADECE çeviri metni.
+- whatsapp: WhatsApp ile mesaj. name = kişi, text = mesaj metni (söylenmediyse boş).
+- search: bir uygulamada arama (YouTube, Spotify, Google, Harita, Trendyol). app = uygulama, query = aranacak şey.
+- tap: ekrandaki bir yazıya/düğmeye dokun, text = yazısı. type_text: açık yazı alanına yaz, text = yazı. scroll: direction 1 aşağı, -1 yukarı. back: geri. home: ana ekran. read_screen: ekrandakini oku.
 - chat: sohbet, bilgi sorusu ya da yukarıdakilere uymayan her şey. reply = kısa, doğal, kibar cevap.
 - help: neler yapabildiğini sorarsa. cancel: vazgeçerse.
 Kurallar: reply her zaman Türkçe (translate hariç), en fazla 2 kısa cümle, sesli okunacağı için sade; sayıları rakamla değil yazıyla yaz; emoji, madde işareti ve biçimlendirme kullanma.

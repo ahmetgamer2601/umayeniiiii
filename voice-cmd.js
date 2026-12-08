@@ -174,20 +174,43 @@
     if (/\bses(i|ini)?\s+(ac|yukselt|artir|arttir|cogalt)/.test(t)) return { type: 'volume', dir: 1 };
     if (/\bses(i|ini)?\s+(kis|azalt|dusur)/.test(t)) return { type: 'volume', dir: -1 };
 
+    // ekran/uygulama içi komutlar
+    if (/^(geri|geri git|geri don|geriye git)$/.test(t)) return { type: 'ui', op: 'back' };
+    if (/^(ana ekran|ana sayfa|ana ekrana|ana ekrana git|eve git|ana ekrana don)$/.test(t)) return { type: 'ui', op: 'home' };
+    if (/\b(asagi)\b.*\b(kaydir|in|git)\b|^asagi$/.test(t)) return { type: 'ui', op: 'scroll_down' };
+    if (/\b(yukari)\b.*\b(kaydir|cik|git)\b|^yukari$/.test(t)) return { type: 'ui', op: 'scroll_up' };
+    if (/ekranda ne var|ekrani oku|ekrani soyle|ne yaziyor|ekrana bak/.test(t)) return { type: 'ui', op: 'read' };
+    { const mt = t.match(/^(.+?)\s*(e|a|ye|ya)?\s+(dokun|tikla|bas)$/); if (mt && mt[1]) return { type: 'ui', op: 'tap', text: T.slice(0, mt[1].split(' ').length).map((x) => x.raw).join(' ') }; }
+    if (/^yaz\s+\S/.test(t) && !T.some((x) => SMS_N.has(x.n))) return { type: 'ui', op: 'type', text: T.slice(1).map((x) => x.raw).join(' ') };
+    // uygulama içinde arama: "youtube'a gir tarkan arat", "spotify'da sezen aksu ara"
+    {
+      const SA = [['youtube', /^(youtube|yutub|yutup)/, 'YouTube'], ['spotify', /^spotif/, 'Spotify'], ['google', /^(google|gugil|gogil)/, 'Google'], ['maps', /^(harita|maps)/, 'Harita'], ['trendyol', /^trendyol/, 'Trendyol']];
+      const sai = T.findIndex((x) => SA.some((a) => a[1].test(x.n)));
+      const hasV = T.some((x) => /^(arat|aratir|arasana|ara|bul|aranir)$/.test(x.n));
+      if (sai >= 0 && hasV && !T.some((x) => SMS_N.has(x.n))) {
+        const app = SA.find((a) => a[1].test(T[sai].n));
+        const drop = /^(gir|girip|gire|ac|acip|de|da|icinde|icin|arat|aratir|arasana|ara|bul|bana|lutfen|su|sunu|bunu|bir|ve|sonra|aranir|uygulamasi|uygulamasina|ver)$/;
+        const q = T.filter((x, i) => i !== sai && !drop.test(x.n)).map((x) => x.raw).join(' ').trim();
+        return { type: 'search', app: app[0], appName: app[2], q };
+      }
+    }
+
     // mesaj
     const si = T.findIndex((x) => SMS_N.has(x.n));
     if (si >= 0) {
       let sj = -1;
       for (let j = si + 1; j < T.length; j++) if (SMS_V.has(T[j].n)) { sj = j; break; }
       if (sj < 0 && si > 0) { for (let j = 0; j < si; j++) if (SMS_V.has(T[j].n)) { sj = j; break; } }
-      let nameT = T.slice(0, si).filter((x) => !FILLER.has(x.n) && !SMS_V.has(x.n));
+      const wa = T.some((x) => /^(whatsap|vatsap|watsap|votsap)/.test(x.n));
+      const WAW = /^(whatsap|vatsap|watsap|votsap|ac|acip|gir|girip|de|da|den|dan|tan|ten|uzerinden|ile)/;
+      let nameT = T.slice(0, si).filter((x) => !FILLER.has(x.n) && !SMS_V.has(x.n) && !WAW.test(x.n));
       let textT = [];
       if (sj > si) textT = T.slice(sj + 1);
       if (!nameT.length && sj >= 0) {            // "mesaj gönder Ahmet'e geliyorum"
         const rest = T.slice(sj + 1);
         if (rest.length) { nameT = [rest[0]]; textT = rest.slice(1); }
       }
-      return { type: 'sms', name: nameT.map((x) => x.n).join(' '), text: textT.map((x) => x.raw).join(' ').trim() };
+      return { type: 'sms', wa, name: nameT.map((x) => x.n).join(' '), text: textT.map((x) => x.raw).join(' ').trim() };
     }
     // arama
     const ci = T.findIndex((x) => CALL_V.has(x.n));
@@ -223,7 +246,7 @@
   /* ---------- tarayıcı / uygulama tarafı ---------- */
   const N = () => root.Capacitor && root.Capacitor.isNativePlatform && root.Capacitor.isNativePlatform() && root.Capacitor.Plugins && root.Capacitor.Plugins.UmayNative;
   const A = () => root.UmayApp;
-  let busy = false, contactCache = null, contactAt = 0, btn = null;
+  let aiWarned = false, busy = false, contactCache = null, contactAt = 0, btn = null;
 
   function say(text) {
     A().show(text);
@@ -343,8 +366,50 @@
         if (!q) { await say('Kime mesaj göndereyim?'); q = await listen(); if (!q) return; }
         const p = await pickContact(c.name ? names : [q]); if (!p) return;
         if (!msg) { await say('Mesajınız nedir?'); msg = await listen(); if (!msg) return; }
+        if (c.wa) {
+          if (await ask(p.name + ' kişisine WhatsApp ile şu mesaj gönderilecek: ' + msg + '. Göndereyim mi?')) {
+            const acc = await n.accessStatus().catch(() => ({ enabled: false }));
+            if (acc.enabled) {
+              await say('WhatsApp açılıyor.');
+              try { await n.hideApp(); } catch (e) {}
+              const r = await n.whatsappSend({ number: p.number, text: msg });
+              try { await n.speak({ text: r.sent ? 'Mesaj gönderildi.' : 'Mesajı yazdım ama gönder tuşunu bulamadım. Lütfen kontrol edin.', lang: 'tr' }); } catch (e) {}
+              return;
+            }
+            await n.openUrl({ url: 'https://wa.me/' + String(p.number).replace(/[^0-9]/g, '') + '?text=' + encodeURIComponent(msg), pkg: 'com.whatsapp' });
+            return say('WhatsApp açıldı, mesaj yazıldı. Gönder tuşuna sizin basmanız gerekiyor. Kendim göndermem için erişilebilirlik izni verebilirsiniz; bunun için: ayarlardan UMAY Sesli Yönetim\'i açın demeniz yeterli.');
+          }
+          return say('Tamam, mesajı göndermedim.');
+        }
         if (await ask(p.name + ' kişisine şu mesaj gönderilecek: ' + msg + '. Göndereyim mi?')) { await n.sms({ number: p.number, text: msg }); return say('Mesaj gönderildi.'); }
         return say('Tamam, mesajı göndermedim.');
+      }
+      case 'search': {
+        let q = c.q;
+        if (!q) { await say(c.appName + '\'da neyi arayayım?'); q = await listen(); if (!q) return; }
+        const E = encodeURIComponent(q);
+        const MAP = { youtube: ['https://www.youtube.com/results?search_query=' + E, 'com.google.android.youtube'], spotify: ['spotify:search:' + E, 'com.spotify.music'], google: ['https://www.google.com/search?q=' + E, null], maps: ['geo:0,0?q=' + E, null], trendyol: ['https://www.trendyol.com/sr?q=' + E, 'com.trendyol'] };
+        const m = MAP[c.app] || MAP.google;
+        await say(c.appName + '\'da ' + q + ' aranıyor.');
+        try { await n.openUrl({ url: m[0], pkg: m[1] }); } catch (e) { return say('Uygulamayı açamadım.'); }
+        return;
+      }
+      case 'ui': {
+        const acc = await n.accessStatus().catch(() => ({ enabled: false }));
+        if (!acc.enabled) {
+          const yes = await ask('Diğer uygulamaları yönetmem için UMAY Sesli Yönetim erişilebilirlik izni gerekiyor. Ayarları açayım mı?');
+          if (!yes) return say('Tamam.');
+          await say('Ayarlar açılıyor. Yüklü uygulamalar ya da erişilebilirlik listesinde UMAY Sesli Yönetim\'i bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin. Bittikten sonra UMAY\'a dönün.');
+          return n.openAccessSettings();
+        }
+        let txt = (c.text || '').replace(/\s*(butonuna|butonu|dugmesine|düğmesine|tusuna|tuşuna|yazisina|yazısına)$/i, '');
+        if (c.op === 'type' || c.op === 'tap') { if (!txt) { await say('Ne yazayım?'); txt = await listen(); if (!txt) return; } }
+        await say(c.op === 'read' ? 'Ekrana bakıyorum.' : 'Tamam.');
+        try { await n.hideApp(); } catch (e) {}
+        const r = await n.uiAction({ op: c.op, text: txt, delay: 900 });
+        let out = r.ok ? (c.op === 'read' ? (r.text || 'Ekranda okunabilir bir şey bulamadım.') : 'Yapıldı.') : (c.op === 'tap' ? txt + ' diye bir şey bulamadım.' : c.op === 'type' ? 'Yazı alanı bulamadım.' : 'Yapamadım.');
+        try { await n.speak({ text: out, lang: 'tr' }); } catch (e) {}
+        return;
       }
       case 'chat':
         await say(c.reply || 'Bunu tam anlayamadım, tekrar söyler misiniz?');
@@ -376,7 +441,7 @@
     }
   }
 
-  const QUICK = new Set(['none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
+  const QUICK = new Set(['ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
   function fromAI(r, local, names) {
     const t = r.action;
     const nm = (r.name || '').trim();
@@ -391,6 +456,13 @@
     if (t === 'volume') return [{ type: 'volume', dir: r.direction >= 0 ? 1 : -1 }, names];
     if (t === 'navigate') return [{ type: 'navigate', dest: r.destination || '' }, names];
     if (t === 'translate') return [{ type: 'translate', text: (r.text || '').trim(), code: r.target_code, lang: r.target_language, reply: r.reply }, names];
+    if (t === 'whatsapp') return [{ type: 'sms', wa: true, name: nm, text: (r.text || '').trim() }, nm ? [nm].concat(names) : names];
+    if (t === 'search') { const a = norm(r.app || 'google'); const k = /youtube|yutub/.test(a) ? ['youtube', 'YouTube'] : /spotif/.test(a) ? ['spotify', 'Spotify'] : /harita|maps/.test(a) ? ['maps', 'Harita'] : /trendyol/.test(a) ? ['trendyol', 'Trendyol'] : ['google', 'Google']; return [{ type: 'search', app: k[0], appName: k[1], q: (r.query || r.text || '').trim() }, names]; }
+    if (t === 'tap') return [{ type: 'ui', op: 'tap', text: r.text || r.query || '' }, names];
+    if (t === 'type_text') return [{ type: 'ui', op: 'type', text: r.text || '' }, names];
+    if (t === 'scroll') return [{ type: 'ui', op: r.direction < 0 ? 'scroll_up' : 'scroll_down' }, names];
+    if (t === 'back' || t === 'home') return [{ type: 'ui', op: t }, names];
+    if (t === 'read_screen') return [{ type: 'ui', op: 'read' }, names];
     if (t === 'chat') return [{ type: 'chat', reply: r.reply }, names];
     return [{ type: t }, names];                       // time, date, battery, help, cancel
   }
@@ -407,8 +479,13 @@
         const r = await UmayAI.ask(text);
         const m = fromAI(r, c, names); c = m[0]; names = m[1]; via = 'yapay zeka';
         if (logRec) logRec.ai = r;
-      } catch (e) { if (logRec) logRec.aiErr = String((e && e.message) || e); }
-    }
+      } catch (e) {
+        const raw = String((e && e.message) || e); if (logRec) logRec.aiErr = raw;
+        const why = e && e.status === 429 ? 'kullanım sınırı doldu' : e && (e.status === 401 || e.status === 403) ? 'anahtar geçersiz' : e && e.status === 404 ? 'model bulunamadı' : e && e.name === 'AbortError' ? 'yanıt çok geç geldi' : /Failed to fetch|NetworkError/i.test(raw) ? 'bağlantı kurulamadı' : 'bir hata oldu';
+        A().show('Yapay zeka: ' + why + ' (' + raw.slice(0, 80) + ')');
+        if (!aiWarned) { aiWarned = true; try { await say('Yapay zekaya ulaşamadım, ' + why + '. Basit komutlarla devam ediyorum.'); } catch (e2) {} }
+      }
+    } else if (!QUICK.has(c.type) && window.UmayAI && !UmayAI.key && logRec) { logRec.aiErr = 'anahtar yok'; }
     if (logRec) { logRec.type = c.type; logRec.via = via; logRec.heard = alts.slice(0, 3); }
     return (await runCmd(c, names)) === true;
   }
@@ -436,7 +513,7 @@
     const app = A(), n = N(); if (!app || !n) return;
     if (!app.running()) { app.status('Önce Başlat\'a basın.', true); return; }
     busy = true; U.active = true; if (btn) { btn.disabled = true; btn.textContent = 'Dinleniyor…'; }
-    const t0 = Date.now(); logRec = { at: new Date().toISOString(), listen: [] };
+    aiWarned = false; const t0 = Date.now(); logRec = { at: new Date().toISOString(), listen: [] };
     try { await n.setMuted({ muted: true }); } catch (e) {}   // arka plan servisinin uyarıları komut sırasında susar
     try {
       app.stopSpeech();
@@ -460,6 +537,12 @@
     if (!btn || !N()) return;
     U.available = true; btn.hidden = false;
     btn.addEventListener('click', run);
+    const talkCheck = async () => {
+      try { const r = await N().takeLaunchTalk(); if (r && r.talk) setTimeout(run, 700); } catch (e) {}
+    };
+    window.addEventListener('umayTalk', talkCheck);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) talkCheck(); });
+    setTimeout(talkCheck, 1800);
     const lb = document.getElementById('cmdlog'), lbox = document.getElementById('cmdlogbox');
     if (lb && lbox) lb.addEventListener('click', () => { lbox.hidden = false; lbox.value = U.getLog(); lbox.focus(); lbox.select(); });
   }

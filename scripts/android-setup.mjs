@@ -20,6 +20,11 @@ if (!m.includes('<queries>')) add += `    <queries>
 `;
 if (add) m = m.replace('</manifest>', add + '</manifest>');
 if (!m.includes('.UmayService')) m = m.replace('</application>', '    <service android:name=".UmayService" android:exported="false" android:foregroundServiceType="camera" />\n    </application>');
+if (!m.includes('.UmayAccessService')) m = m.replace('</application>', `    <service android:name=".UmayAccessService" android:exported="true" android:label="@string/umay_access_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/umay_accessibility" />
+        </service>
+    </application>`);
 if (!m.includes('android:screenOrientation')) m = m.replace('<activity', '<activity\n            android:screenOrientation="portrait"');
 writeFileSync(p, m);
 console.log('AndroidManifest güncellendi');
@@ -28,7 +33,7 @@ const dir = 'android/app/src/main/java/com/umay/gozluk';
 if (!existsSync(dir)) throw new Error('Java klasörü yok: ' + dir + ' (appId com.umay.gozluk olmalı)');
 copyFileSync('native/UmayNativePlugin.java', dir + '/UmayNativePlugin.java');
 copyFileSync('native/MainActivity.java', dir + '/MainActivity.java');
-for (const f of ['UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
+for (const f of ['UmayAccessService', 'UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
 console.log('Yerel eklenti kopyalandı');
 
 // Gradle: ONNX Runtime, CameraX, servis yaşam döngüsü; ONNX Runtime en az Android 7 (API 24) ister
@@ -50,3 +55,23 @@ if (!g.includes('onnxruntime-android')) {
   writeFileSync(gp, g);
 }
 console.log('Gradle bağımlılıkları eklendi');
+
+// Erişilebilirlik servisi tanımı ve etiketi
+mkdirSync('android/app/src/main/res/xml', { recursive: true });
+writeFileSync('android/app/src/main/res/xml/umay_accessibility.xml', `<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="100"
+    android:description="@string/umay_access_desc" />
+`);
+const sp = 'android/app/src/main/res/values/umay_strings.xml';
+writeFileSync(sp, `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="umay_access_label">UMAY Sesli Yönetim</string>
+    <string name="umay_access_desc">UMAY, sesli komutlarınızla diğer uygulamalarda dokunma, yazma ve kaydırma yapar. Şifre alanlarına yazmaz.</string>
+</resources>
+`);
+console.log('Erişilebilirlik servisi eklendi');

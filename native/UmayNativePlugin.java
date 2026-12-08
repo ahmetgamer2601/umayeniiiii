@@ -135,8 +135,8 @@ public class UmayNativePlugin extends Plugin {
                     i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
                     i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
                     i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline);
-                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L);
-                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L);
+                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
                     // Android 13+: rehberdeki isimleri tanıyıcıya ipucu olarak ver (isim doğruluğunu artırır)
                     if (Build.VERSION.SDK_INT >= 33 && !bias.isEmpty()) i.putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", bias);
                     rec.startListening(i);
@@ -473,5 +473,117 @@ public class UmayNativePlugin extends Plugin {
                 call.reject("Harita açılamadı: " + e2.getMessage());
             }
         }
+    }
+
+    /* ---------- başka uygulamaları yönetme (erişilebilirlik) ---------- */
+    private static final android.os.Handler H = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    @PluginMethod
+    public void accessStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("enabled", UmayAccessService.inst != null);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void openAccessSettings(PluginCall call) {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) { call.reject("Ayarlar açılamadı: " + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        String pkg = call.getString("pkg", null);
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            if (pkg != null && !pkg.isEmpty()) {
+                try { getContext().getPackageManager().getPackageInfo(pkg, 0); i.setPackage(pkg); } catch (Exception e) { }
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) { call.reject("Açılamadı: " + e.getMessage()); }
+    }
+
+    /** UMAY'ı arka plana alır; böylece açılan uygulama öne gelir. */
+    @PluginMethod
+    public void hideApp(PluginCall call) {
+        try { if (getActivity() != null) getActivity().moveTaskToBack(true); } catch (Exception e) { }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void takeLaunchTalk(PluginCall call) {
+        boolean t = false;
+        try {
+            if (getActivity() != null) {
+                Intent i = getActivity().getIntent();
+                if (i != null && i.getBooleanExtra("talk", false)) { t = true; i.removeExtra("talk"); }
+            }
+        } catch (Exception e) { }
+        JSObject r = new JSObject(); r.put("talk", t); call.resolve(r);
+    }
+
+    /** WhatsApp: sohbeti açar, mesajı yazar ve Gönder'e basar (onay JS tarafında alınmıştır). */
+    @PluginMethod
+    public void whatsappSend(final PluginCall call) {
+        final String num = call.getString("number", "").replaceAll("[^0-9+]", "").replace("+", "");
+        final String text = call.getString("text", "");
+        if (num.isEmpty()) { call.reject("Numara yok"); return; }
+        if (UmayAccessService.inst == null) { call.reject("Erişilebilirlik kapalı"); return; }
+        String pkg = null;
+        String[] pk = { "com.whatsapp", "com.whatsapp.w4b" };
+        for (String p : pk) { try { getContext().getPackageManager().getPackageInfo(p, 0); pkg = p; break; } catch (Exception e) { } }
+        if (pkg == null) { call.reject("WhatsApp yüklü değil"); return; }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + num + "?text=" + Uri.encode(text)));
+            i.setPackage(pkg);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+        } catch (Exception e) { call.reject("WhatsApp açılamadı"); return; }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                boolean ok = false;
+                for (int k = 0; k < 12 && !ok; k++) {
+                    try { Thread.sleep(k == 0 ? 2500 : 700); } catch (InterruptedException e) { }
+                    UmayAccessService s = UmayAccessService.inst;
+                    if (s != null) ok = s.pressSend();
+                }
+                JSObject r = new JSObject(); r.put("sent", ok);
+                call.resolve(r);
+            }
+        }).start();
+    }
+
+    /** Genel ekran işlemleri: tap, type, search, scroll_down, scroll_up, back, home, read, notifications */
+    @PluginMethod
+    public void uiAction(final PluginCall call) {
+        final String op = call.getString("op", "");
+        final String text = call.getString("text", "");
+        final int delay = call.getInt("delay", 0);
+        if (UmayAccessService.inst == null) { call.reject("Erişilebilirlik kapalı"); return; }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try { if (delay > 0) Thread.sleep(delay); } catch (InterruptedException e) { }
+                UmayAccessService s = UmayAccessService.inst;
+                JSObject r = new JSObject();
+                boolean ok = false;
+                if (s == null) { call.reject("Erişilebilirlik kapalı"); return; }
+                if ("tap".equals(op)) ok = s.clickText(text);
+                else if ("type".equals(op)) ok = s.typeText(text);
+                else if ("search".equals(op)) { ok = s.typeText(text); if (ok) { try { Thread.sleep(500); } catch (InterruptedException e) { } s.pressSearch(); } }
+                else if ("scroll_down".equals(op)) ok = s.scroll(true);
+                else if ("scroll_up".equals(op)) ok = s.scroll(false);
+                else if ("read".equals(op)) { r.put("text", s.readScreen(40)); ok = true; }
+                else ok = s.global(op);
+                r.put("ok", ok);
+                call.resolve(r);
+            }
+        }).start();
     }
 }

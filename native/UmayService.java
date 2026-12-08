@@ -165,12 +165,17 @@ public class UmayService extends LifecycleService {
         Intent stopI = new Intent(this, UmayService.class);
         stopI.setAction("STOP");
         PendingIntent stopPi = PendingIntent.getService(this, 1, stopI, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Intent talkI = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        talkI.putExtra("talk", true);
+        talkI.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent talkPi = PendingIntent.getActivity(this, 2, talkI, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new NotificationCompat.Builder(this, CH)
             .setContentTitle("UMAY çalışıyor")
             .setContentText("Çevrenizi izliyor, ekran kapalıyken de uyarır.")
             .setSmallIcon(getApplicationInfo().icon)
             .setOngoing(true)
             .setContentIntent(pi)
+            .addAction(0, "Konuş", talkPi)
             .addAction(0, "Durdur", stopPi)
             .build();
     }
