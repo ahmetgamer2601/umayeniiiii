@@ -16,6 +16,7 @@ for (const f of ['www/antalia/js/worker.js', 'www/umay-voice.js']) {
   if (!t.includes('frontend-data.json.gz')) throw new Error('ad bulunamadı: ' + f);
   writeFileSync(f, t.replaceAll('frontend-data.json.gz', 'frontend-data.bin'));
 }
+if (existsSync('depth_small.onnx')) { cpSync('depth_small.onnx', 'www/depth_small.onnx'); console.log('derinlik modeli eklendi'); } else console.log('derinlik modeli yok (isteğe bağlı)');
 // Önceden üretilmiş doğal sesli uyarılar (arka plan servisi çalar)
 if (existsSync('voices')) cpSync('voices', 'www/voices', { recursive: true });
 const dist = 'node_modules/onnxruntime-web/dist';

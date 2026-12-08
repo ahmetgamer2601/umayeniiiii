@@ -392,6 +392,7 @@ public class UmayNativePlugin extends Plugin {
         r.put("info", UmayService.info);
         r.put("ms", UmayService.ms);
         r.put("fps", UmayService.fps);
+        r.put("depth", UmayService.depthInfo);
         call.resolve(r);
     }
 

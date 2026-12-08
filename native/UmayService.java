@@ -66,6 +66,10 @@ public class UmayService extends LifecycleService {
     private ProcessCameraProvider provider;
     private UmayDetector detector;
     private UmaySpeaker speaker;
+    private UmayDepth depth;
+    private long lastDepthAt = 0, lastDepthSayAt = 0;
+    private int depthHits = 0;
+    static volatile String depthInfo = "";
     private UmaySpeaker.Cls[] classes;
     private PowerManager.WakeLock wl;
     private TextToSpeech tts;
@@ -386,6 +390,10 @@ public class UmayService extends LifecycleService {
         detector = new UmayDetector(model, cfg.optInt("input", 416), classes.length, strides,
             cfg.optBoolean("bgr", true), cfg.optBoolean("scale255", true), cfg.optBoolean("rawDecode", true), classes);
         speaker = new UmaySpeaker(repSec * 1000, NEAR);
+        try {            // derinlik modeli isteğe bağlı: dosya yoksa ya da açılamazsa yalnızca nesne algılama çalışır
+            depth = new UmayDepth(readAssetBytes("public/depth_small.onnx"));
+            depthInfo = "derinlik açık";
+        } catch (Throwable e) { depth = null; depthInfo = "derinlik yok: " + e.getClass().getSimpleName(); }
         loadClips();
     }
 
@@ -451,6 +459,15 @@ public class UmayService extends LifecycleService {
             dets = detector.detect(data, p.getRowStride(), p.getPixelStride(), image.getWidth(), image.getHeight(),
                 image.getImageInfo().getRotationDegrees(), thr, dims);
         }
+        if (depth != null && now - lastDepthAt >= 450) {
+            lastDepthAt = now;
+            try {
+                synchronized (detLock) {
+                    if (!stopped && depth != null) depth.analyze(data, p.getRowStride(), p.getPixelStride(), image.getWidth(), image.getHeight(), image.getImageInfo().getRotationDegrees());
+                }
+                depthAdvice();
+            } catch (Throwable e) { depthInfo = "derinlik hata: " + e.getClass().getSimpleName(); depth = null; }
+        }
         ms = (int) ((System.nanoTime() - t0) / 1000000L);
         fpsN++;
         long tn = System.currentTimeMillis();
@@ -487,6 +504,29 @@ public class UmayService extends LifecycleService {
         }
     }
 
+    /** Derinlikten yön önerisi: önde yakın engel/duvar varsa hangi taraf açık söyler. */
+    private void depthAdvice() {
+        if (muted || depth == null || depth.lastMs <= 0) return;
+        float l = depth.lane[0], c = depth.lane[1], r = depth.lane[2];
+        final float NEARD = 0.80f, FAR = 0.60f;
+        boolean blocked = c >= NEARD || depth.wall;
+        depthHits = blocked ? depthHits + 1 : 0;
+        depthInfo = String.format(java.util.Locale.US, "derinlik %dms  S%.2f O%.2f S%.2f%s", depth.lastMs, l, c, r, depth.wall ? " duvar" : "");
+        if (depthHits < 2) return;
+        long now = System.currentTimeMillis();
+        if (now - lastDepthSayAt < 3500 || isSpeaking()) return;
+        String text;
+        boolean urgent = c >= 0.95f;
+        float side = Math.min(l, r);
+        if (side < FAR) text = (l < r ? "Sol" : "Sağ") + " tarafınız daha açık, o yöne kayın.";
+        else text = depth.wall ? "Önünüzde duvar olabilir, durun." : "Önünüzde engel var, durun.";
+        if (urgent && side >= FAR) text = "Durun, önünüz kapalı.";
+        lastDepthSayAt = now;
+        say = text;
+        List<String> one = new ArrayList<String>(); one.add(text);
+        if (speakClips(one, urgent) || speakNow(text, urgent)) { if (urgent && vibrate) buzz(); }
+    }
+
     private void buzz() {
         try {
             Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
@@ -506,6 +546,8 @@ public class UmayService extends LifecycleService {
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }
         synchronized (clipLock) { stopClipsLocked(); }
         synchronized (detLock) {
+            try { if (depth != null) depth.close(); } catch (Exception e) { }
+            depth = null;
             try { if (detector != null) detector.close(); } catch (Exception e) { }
             detector = null;
         }

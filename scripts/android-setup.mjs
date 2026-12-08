@@ -33,7 +33,7 @@ const dir = 'android/app/src/main/java/com/umay/gozluk';
 if (!existsSync(dir)) throw new Error('Java klasörü yok: ' + dir + ' (appId com.umay.gozluk olmalı)');
 copyFileSync('native/UmayNativePlugin.java', dir + '/UmayNativePlugin.java');
 copyFileSync('native/MainActivity.java', dir + '/MainActivity.java');
-for (const f of ['UmayAccessService', 'UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
+for (const f of ['UmayAccessService', 'UmayDepth', 'UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
 console.log('Yerel eklenti kopyalandı');
 
 // Gradle: ONNX Runtime, CameraX, servis yaşam döngüsü; ONNX Runtime en az Android 7 (API 24) ister

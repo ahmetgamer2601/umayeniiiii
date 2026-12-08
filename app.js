@@ -240,7 +240,7 @@
       try {
         const st = await n.serviceStatus();
         if (st.say) setSay(st.say, /^Dikkat/.test(st.say));
-        el.sMs.textContent = st.ms + ' ms'; el.sFps.textContent = (st.fps || 0).toFixed(1) + ' kare/sn'; el.sEng.textContent = 'yerel ' + (st.info || '');
+        el.sMs.textContent = st.ms + ' ms'; el.sFps.textContent = (st.fps || 0).toFixed(1) + ' kare/sn'; el.sEng.textContent = 'yerel ' + (st.info || '') + (st.depth ? ' · ' + st.depth : '');
         if (st.err) setStatus(st.err, true);
         if (!st.running && ++bad >= 3 && nativeMode) { stop(true); setStatus(st.err || 'Servis durdu.', true); }
         else if (st.running) bad = 0;

@@ -3,7 +3,7 @@
    Anahtar yoksa ya da internet yoksa available=false olur; voice-cmd.js yerel çözümleyiciye düşer. */
 (function (root) {
   'use strict';
-  const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
+  const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite'];
   const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'agent', 'chat', 'help', 'cancel'];
   const SCHEMA = {
     type: 'OBJECT',

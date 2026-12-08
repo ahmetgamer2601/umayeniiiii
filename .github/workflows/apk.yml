@@ -21,6 +21,13 @@ jobs:
       - name: Paketleri kur
         run: npm install
 
+      - name: Derinlik modelini indir (Depth Anything V2 Small, Apache-2.0; olmazsa devam)
+        continue-on-error: true
+        run: |
+          curl -L -f --retry 3 -o depth_small.onnx https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_quantized.onnx
+          ls -la depth_small.onnx
+          test $(stat -c%s depth_small.onnx) -gt 10000000 || rm -f depth_small.onnx
+
       - name: Web dosyalarını topla (ORT dahil)
         run: node scripts/prepare-www.mjs
 
