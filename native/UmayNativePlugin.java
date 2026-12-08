@@ -518,6 +518,16 @@ public class UmayNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void showApp(PluginCall call) {
+        try {
+            Intent i = getContext().getPackageManager().getLaunchIntentForPackage(getContext().getPackageName());
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            getContext().startActivity(i);
+        } catch (Exception e) { }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void takeLaunchTalk(PluginCall call) {
         boolean t = false;
         try {
@@ -579,6 +589,7 @@ public class UmayNativePlugin extends Plugin {
                 else if ("search".equals(op)) { ok = s.typeText(text); if (ok) { try { Thread.sleep(500); } catch (InterruptedException e) { } s.pressSearch(); } }
                 else if ("scroll_down".equals(op)) ok = s.scroll(true);
                 else if ("scroll_up".equals(op)) ok = s.scroll(false);
+                else if ("dump".equals(op)) { r.put("text", s.dump(60)); ok = true; }
                 else if ("read".equals(op)) { r.put("text", s.readScreen(40)); ok = true; }
                 else ok = s.global(op);
                 r.put("ok", ok);

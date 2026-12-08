@@ -195,6 +195,9 @@
       }
     }
 
+    // "şuna gir şunu yap" türü çok adımlı iş
+    if (T.length >= 4 && T.some((x) => /^(gir|girip)$/.test(x.n)) && T.some((x) => /^(yap|bak|bul|sec|ekle|oku|ac|kapat|degistir|ayarla)$/.test(x.n)) && !T.some((x) => SMS_N.has(x.n))) return { type: 'agent', goal: raw };
+
     // mesaj
     const si = T.findIndex((x) => SMS_N.has(x.n));
     if (si >= 0) {
@@ -411,6 +414,43 @@
         try { await n.speak({ text: out, lang: 'tr' }); } catch (e) {}
         return;
       }
+      case 'agent': {
+        const goal = c.goal || '';
+        if (!(window.UmayAI && UmayAI.available)) return say('Bu iş için internet ve yapay zeka gerekiyor.');
+        const acc = await n.accessStatus().catch(() => ({ enabled: false }));
+        if (!acc.enabled) {
+          if (!(await ask('Diğer uygulamaları kullanmam için UMAY Sesli Yönetim erişilebilirlik izni gerekiyor. Ayarları açayım mı?'))) return say('Tamam.');
+          await say('Ayarlar açılıyor. UMAY Sesli Yönetim\'i bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin. Sonra UMAY\'a dönüp isteğinizi tekrar söyleyin.');
+          return n.openAccessSettings();
+        }
+        await say('Tamam, başlıyorum.');
+        try { await n.hideApp(); } catch (e) {}
+        const steps = []; let finalSay = '';
+        const SENS = /(gonder|send|ode|satin|sil|onayla|bagis|transfer|tamamla)/;
+        for (let i = 0; i < 12; i++) {
+          await new Promise((r) => setTimeout(r, 1300));
+          const d = await n.uiAction({ op: 'dump' }); const screen = (d && d.text) || '';
+          let st;
+          try { st = await UmayAI.agentStep(goal, steps, screen || '(ekran okunamadı)'); } catch (e) { finalSay = 'Yapay zekaya ulaşamadım.'; break; }
+          if (st.op === 'done' || st.op === 'fail') { finalSay = st.say || (st.op === 'done' ? 'Tamamlandı.' : 'Yapamadım.'); break; }
+          if (st.op === 'wait') { steps.push('bekledim'); continue; }
+          if (st.op === 'tap' && SENS.test(norm(st.text || ''))) {
+            let ok = false;
+            try {
+              await n.speak({ text: (st.say || 'Bu işlemi yapayım mı') + '? ' + st.text + ' düğmesine basılacak. Onaylıyor musunuz?', lang: 'tr' });
+              try { await n.showApp(); await new Promise((r) => setTimeout(r, 900)); } catch (e2) {}
+              const t = await listenOnce(); ok = yesNo(t) === true;
+              try { await n.hideApp(); } catch (e3) {}
+            } catch (e) { ok = false; }
+            if (!ok) { finalSay = 'Onay alamadım, durdum.'; break; }
+          }
+          const r = await n.uiAction({ op: st.op, text: st.text || '' });
+          steps.push(st.op + (st.text ? ' ' + st.text : '') + (r && r.ok ? '' : ' (olmadı)'));
+          if (i === 11) finalSay = 'Çok adım sürdü, burada durdum.';
+        }
+        try { await n.speak({ text: finalSay || 'Bitti.', lang: 'tr' }); } catch (e) {}
+        return;
+      }
       case 'chat':
         await say(c.reply || 'Bunu tam anlayamadım, tekrar söyler misiniz?');
         return true;
@@ -441,7 +481,7 @@
     }
   }
 
-  const QUICK = new Set(['ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
+  const QUICK = new Set(['agent', 'ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
   function fromAI(r, local, names) {
     const t = r.action;
     const nm = (r.name || '').trim();
@@ -462,6 +502,7 @@
     if (t === 'type_text') return [{ type: 'ui', op: 'type', text: r.text || '' }, names];
     if (t === 'scroll') return [{ type: 'ui', op: r.direction < 0 ? 'scroll_up' : 'scroll_down' }, names];
     if (t === 'back' || t === 'home') return [{ type: 'ui', op: t }, names];
+    if (t === 'agent') return [{ type: 'agent', goal: r.text || '' }, names];
     if (t === 'read_screen') return [{ type: 'ui', op: 'read' }, names];
     if (t === 'chat') return [{ type: 'chat', reply: r.reply }, names];
     return [{ type: t }, names];                       // time, date, battery, help, cancel
@@ -498,13 +539,13 @@
     const text = await listen();
     if (!text) return;
     let cur = text, turns = 0;
-    while (cur && turns < 6) {
+    while (cur && turns < 25) {
       const more = await handleText(cur);
       turns++;
       if (!more) break;
       cur = await listenQuiet();
       if (cur) A().show('“' + cur + '”');
-      if (cur && /^(hayir|tesekkur|sag ol|bu kadar|yeter|kapat|tamam|iptal)/.test(norm(cur))) { if (/^(tesekkur|sag ol)/.test(norm(cur))) await say('Rica ederim.'); break; }
+      if (cur && /^(hayir|tesekkur|sag ol|bu kadar|yeter|kapat|tamam|iptal|hoscakal|gorusuruz|sohbeti bitir)/.test(norm(cur))) { if (/^(tesekkur|sag ol)/.test(norm(cur))) await say('Rica ederim.'); break; }
     }
   }
 
@@ -543,6 +584,7 @@
     window.addEventListener('umayTalk', talkCheck);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) talkCheck(); });
     setTimeout(talkCheck, 1800);
+    try { if (window.UmayAI) { UmayAI.warm(); setInterval(() => UmayAI.warm(), 240000); } } catch (e) {}
     const lb = document.getElementById('cmdlog'), lbox = document.getElementById('cmdlogbox');
     if (lb && lbox) lb.addEventListener('click', () => { lbox.hidden = false; lbox.value = U.getLog(); lbox.focus(); lbox.select(); });
   }

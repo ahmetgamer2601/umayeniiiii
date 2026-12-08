@@ -49,6 +49,26 @@ public class UmayAccessService extends AccessibilityService {
         return sb.toString();
     }
 
+    /** Ajan için ekran dökümü: her satır "[tür] yazı". */
+    public String dump(int max) {
+        StringBuilder sb = new StringBuilder();
+        int c = 0;
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        for (AccessibilityNodeInfo n : all()) {
+            if (n.isPassword()) { sb.append("[şifre alanı]\n"); continue; }
+            String t = n.getText() != null ? n.getText().toString() : (n.getContentDescription() != null ? n.getContentDescription().toString() : "");
+            t = t.trim().replace("\n", " ");
+            if (t.length() > 80) t = t.substring(0, 80);
+            String kind = n.isEditable() ? "alan" : (n.isClickable() ? "düğme" : "yazı");
+            if (t.isEmpty()) { if (n.isEditable()) t = n.getHintText() != null ? n.getHintText().toString() : "boş alan"; else continue; }
+            String line = "[" + kind + "] " + t;
+            if (!seen.add(line)) continue;
+            sb.append(line).append("\n");
+            if (++c >= max) break;
+        }
+        return sb.toString();
+    }
+
     private boolean clickNode(AccessibilityNodeInfo n) {
         AccessibilityNodeInfo x = n;
         for (int k = 0; x != null && k < 6; k++) {
