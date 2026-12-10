@@ -347,3 +347,8 @@ Dikkat, sağınızda kapı, yakın|0615d17e6c.ogg
 Dikkat, önünüzde yakın kapı|dab00b66d0.ogg
 Dikkat, önünüzde kapı, yakın|38464eb367.ogg
 UMAY hazır|4c45856639.ogg
+Sol tarafınız daha açık, o yöne kayın.|ce43cf6051.ogg
+Sağ tarafınız daha açık, o yöne kayın.|057dce47e4.ogg
+Önünüzde duvar olabilir, durun.|2f1c0a2cc2.ogg
+Önünüzde engel var, durun.|51bc678931.ogg
+Durun, önünüz kapalı.|3d70150a48.ogg
