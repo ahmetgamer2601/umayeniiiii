@@ -184,6 +184,17 @@
       if (/(hassasiyet).*(artir|yukselt|arttir|yuksel)|daha hassas/.test(t)) return tn('thr', 1);
       if (/(hassasiyet).*(azalt|dusur|kis|dusuk)|daha az hassas/.test(t)) return tn('thr', -1);
     }
+    {
+      let m = t.match(/^(?:burayi|burasini|konumumu|konumu|su an(?:ki)? yeri|bulundugum yeri)\s+(.+?)\s+(?:olarak\s+)?(?:kaydet|isimlendir|ekle)$/);
+      if (m) return { type: 'saveplace', name: m[1].replace(/\s+(olarak)$/, '') };
+      m = t.match(/^(evimi|evi|is yerimi|isyerimi|okulumu|okulu)\s+(?:buraya\s+)?kaydet$/);
+      if (m) return { type: 'saveplace', name: /^ev/.test(m[1]) ? 'ev' : /^okul/.test(m[1]) ? 'okul' : 'is yeri' };
+      if (/^(kayitli yerler|yerlerimi say|kayitli yerlerim)/.test(t)) return { type: 'places' };
+      m = t.match(/^(.+?)\s+(?:git|gidelim|gotur|goturur musun|yol tarifi(?: ver)?|yolunu goster)$/);
+      if (m && !/\b(ekran|geri|ana|asagi|yukari|yaz|sayfa)\b/.test(m[1])) return { type: 'goto', name: m[1].replace(/\s+(icin|e|a|ye|ya|na|ne)$/, '') };
+      m = t.match(/^(.+?)\s+(?:icin\s+)?yol tarifi/);
+      if (m) return { type: 'goto', name: m[1] };
+    }
     if (/acil (durum )?kisi/.test(t)) return { type: 'setsos' };
     if (/^(yardim cagir|yardim et|yardim edin|acil durum|acil yardim|imdat|beni kurtar)/.test(t)) return { type: 'sos' };
     if (/\bneredeyim|\bnerdeyim|konumum|bulundugum yer|konumumu soyle/.test(t)) return { type: 'where' };
@@ -198,7 +209,7 @@
 
     // ekran/uygulama içi komutlar
     if (/^(geri|geri git|geri don|geriye git)$/.test(t)) return { type: 'ui', op: 'back' };
-    if (/^(ana ekran|ana sayfa|ana ekrana|ana ekrana git|eve git|ana ekrana don)$/.test(t)) return { type: 'ui', op: 'home' };
+    if (/^(ana ekran|ana sayfa|ana sayfaya git|ana ekrana|ana ekrana git|eve git|ana ekrana don)$/.test(t)) return { type: 'ui', op: 'home' };
     if (/\b(asagi)\b.*\b(kaydir|in|git)\b|^asagi$/.test(t)) return { type: 'ui', op: 'scroll_down' };
     if (/\b(yukari)\b.*\b(kaydir|cik|git)\b|^yukari$/.test(t)) return { type: 'ui', op: 'scroll_up' };
     if (/ekranda ne var|ekrani oku|ekrani soyle|ekrana bak/.test(t)) return { type: 'ui', op: 'read' };
@@ -343,6 +354,7 @@
     if (!r.best) { await say((qs[0] ? qs[0] + ' adında ' : '') + 'bir kişi bulamadım.'); return null; }
     return r.best;
   }
+  function getPlaces() { try { return JSON.parse(localStorage.getItem('umay.places') || '[]'); } catch (e) { return []; } }
   function timeWords(h, m) { return numWord(h) + (m ? ' ' + numWord(m) : (h === 0 ? '' : '')); }
 
   /* Komutu çalıştırır. true dönerse sohbet sürer (cevaptan sonra yeniden dinlenir). */
@@ -492,6 +504,32 @@
         if (await ask('Yabancı dilde bir yazı görüyorum, ' + (NAMES[lang] || 'başka bir dil') + ' görünüyor. Türkçeye çevireyim mi?')) return say('Türkçesi: ' + r.tr);
         return say('Tamam.');
       }
+      case 'saveplace': {
+        let r; try { r = await n.location(); } catch (e) { return say('Konum izni gerekiyor.'); }
+        if (!r || !r.found) return say('Konumunuzu bulamadım. Telefonun konumu açık mı kontrol edin.');
+        const list = getPlaces().filter((p) => norm(p.name) !== norm(c.name));
+        list.push({ name: c.name, lat: r.lat, lng: r.lng, address: r.address || '' });
+        try { localStorage.setItem('umay.places', JSON.stringify(list)); } catch (e) {}
+        return say('Burayı ' + c.name + ' olarak kaydettim.' + (r.address ? ' ' + r.address + '.' : ''));
+      }
+      case 'places': {
+        const l = getPlaces();
+        return say(l.length ? 'Kayıtlı yerleriniz: ' + l.map((p) => p.name).join(', ') + '.' : 'Henüz kayıtlı yeriniz yok. Bir yerdeyken burayı ev olarak kaydet diyebilirsiniz.');
+      }
+      case 'goto': {
+        const l = getPlaces();
+        const nm = norm(c.name).replace(/^(eve|evime|evimize)$/, 'ev').replace(/^(ise|is yerime)$/, 'is yeri').replace(/^(okula|okulum)$/, 'okul');
+        const b = l.length ? pickBest(nm, l.map((p) => ({ name: p.name, p }))) : {};
+        const hit = b.best || (b.ambiguous && b.ambiguous[0]);
+        if (hit) {
+          await say(hit.name + ' için yürüyüş tarifi açılıyor.');
+          await n.navigate({ dest: hit.p.lat + ',' + hit.p.lng });
+          return false;
+        }
+        await say(c.name + ' için yol tarifi açılıyor.');
+        await n.navigate({ dest: c.name });
+        return false;
+      }
       case 'tune': return say(await A().tune(c.what, c.dir, c.on));
       case 'where': {
         let r; try { r = await n.location(); } catch (e) { return say('Konum izni gerekiyor. Lütfen izin verin.'); }
@@ -546,7 +584,7 @@
     }
   }
 
-  const QUICK = new Set(['tune', 'look', 'sos', 'setsos', 'where', 'tour', 'agent', 'ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
+  const QUICK = new Set(['saveplace', 'places', 'goto', 'tune', 'look', 'sos', 'setsos', 'where', 'tour', 'agent', 'ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
   function fromAI(r, local, names) {
     const t = r.action;
     const nm = (r.name || '').trim();

@@ -539,10 +539,27 @@ public class UmayService extends LifecycleService {
         say = text;
         List<String> list = new ArrayList<String>();
         for (int i = 0; i < cnt; i++) list.add(UmaySpeaker.phrase(ready.get(i)));
+        String adv = sideAdvice(ready.get(0), cands);
+        if (adv != null) { list.add(adv); text = text + ". " + adv; say = text; }
         if (speakClips(list, urgent) || speakNow(text, urgent)) {
             for (int i = 0; i < cnt; i++) speaker.markSaid(ready.get(i), now);
             if (urgent && vibrate) buzz();
         }
+    }
+
+    /** Önde yakın engel varsa hangi yanın boş olduğunu söyler (yalnızca yakın ve tam önde olanlar için). */
+    private String sideAdvice(UmaySpeaker.Cand top, List<UmaySpeaker.Cand> cands) {
+        if (top == null || !top.isNear || !"on".equals(top.dir)) return null;
+        boolean left = false, right = false;
+        for (UmaySpeaker.Cand c : cands) {
+            if (!c.isNear) continue;
+            if ("sol".equals(c.dir)) left = true;
+            else if ("sag".equals(c.dir)) right = true;
+        }
+        if (!left && !right) return "Sağınız ve solunuz boş.";
+        if (!left) return "Solunuz boş.";
+        if (!right) return "Sağınız boş.";
+        return "Her yan kapalı, durun.";
     }
 
     /** Derinlikten yön önerisi: önde yakın engel/duvar varsa hangi taraf açık söyler. */

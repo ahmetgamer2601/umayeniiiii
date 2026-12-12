@@ -359,3 +359,7 @@ Acil durum mesajı gönderildi.|e424091fcb.ogg
 Acil durum mesajı gönderilemedi. Lütfen telefonu kontrol edin.|7704766316.ogg
 Acil durum iptal edildi.|9c3e94e257.ogg
 Acil durum kişisi ayarlı değil. UMAY uygulamasından belirleyin.|d30413b2c8.ogg
+Sağınız ve solunuz boş.|d179a3a3d3.ogg
+Solunuz boş.|784408afb7.ogg
+Sağınız boş.|f0547afd1a.ogg
+Her yan kapalı, durun.|b6f9d63349.ogg
