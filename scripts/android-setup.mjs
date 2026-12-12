@@ -5,7 +5,8 @@ let m = readFileSync(p, 'utf8');
 const perms = [
   'android.permission.CAMERA', 'android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS', 'android.permission.VIBRATE',
   'android.permission.READ_CONTACTS', 'android.permission.CALL_PHONE', 'android.permission.SEND_SMS', 'com.android.alarm.permission.SET_ALARM',
-  'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_CAMERA', 'android.permission.POST_NOTIFICATIONS', 'android.permission.WAKE_LOCK'
+  'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_CAMERA', 'android.permission.POST_NOTIFICATIONS', 'android.permission.WAKE_LOCK',
+  'android.permission.ACCESS_FINE_LOCATION', 'android.permission.ACCESS_COARSE_LOCATION', 'android.permission.FOREGROUND_SERVICE_LOCATION'
 ];
 let add = '';
 for (const perm of perms) if (!m.includes(perm)) add += `    <uses-permission android:name="${perm}" />\n`;
@@ -19,7 +20,7 @@ if (!m.includes('<queries>')) add += `    <queries>
     </queries>
 `;
 if (add) m = m.replace('</manifest>', add + '</manifest>');
-if (!m.includes('.UmayService')) m = m.replace('</application>', '    <service android:name=".UmayService" android:exported="false" android:foregroundServiceType="camera" />\n    </application>');
+if (!m.includes('.UmayService')) m = m.replace('</application>', '    <service android:name=".UmayService" android:exported="false" android:foregroundServiceType="camera|location" />\n    </application>');
 if (!m.includes('.UmayAccessService')) m = m.replace('</application>', `    <service android:name=".UmayAccessService" android:exported="true" android:label="@string/umay_access_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/umay_accessibility" />
@@ -33,7 +34,7 @@ const dir = 'android/app/src/main/java/com/umay/gozluk';
 if (!existsSync(dir)) throw new Error('Java klasörü yok: ' + dir + ' (appId com.umay.gozluk olmalı)');
 copyFileSync('native/UmayNativePlugin.java', dir + '/UmayNativePlugin.java');
 copyFileSync('native/MainActivity.java', dir + '/MainActivity.java');
-for (const f of ['UmayAccessService', 'UmayDepth', 'UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
+for (const f of ['UmayAccessService', 'UmayDepth', 'UmaySos', 'UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
 console.log('Yerel eklenti kopyalandı');
 
 // Gradle: ONNX Runtime, CameraX, servis yaşam döngüsü; ONNX Runtime en az Android 7 (API 24) ister

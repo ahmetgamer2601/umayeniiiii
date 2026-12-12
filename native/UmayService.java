@@ -9,6 +9,15 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.os.BatteryManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -70,6 +79,15 @@ public class UmayService extends LifecycleService {
     private long lastDepthAt = 0, lastDepthSayAt = 0;
     private int depthHits = 0;
     static volatile String depthInfo = "";
+    private final Handler mainH = new Handler(Looper.getMainLooper());
+    private SensorManager sensM;
+    private SensorEventListener shakeL;
+    private int shakeN = 0;
+    private long shakeFirst = 0, shakeLast = 0;
+    private boolean sosPending = false;
+    private Runnable sosRun;
+    private BroadcastReceiver batR;
+    private boolean bat15 = false, bat5 = false;
     private UmaySpeaker.Cls[] classes;
     private PowerManager.WakeLock wl;
     private TextToSpeech tts;
@@ -105,6 +123,10 @@ public class UmayService extends LifecycleService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         super.onStartCommand(intent, flags, startId);
+        if (intent != null && "SOS_CANCEL".equals(intent.getAction())) {
+            cancelSos(true);
+            return START_NOT_STICKY;
+        }
         if (intent != null && "STOP".equals(intent.getAction())) {       // bildirimdeki "Durdur" düğmesi
             stopped = true;
             running = false;
@@ -120,7 +142,11 @@ public class UmayService extends LifecycleService {
         }
         try {
             Notification n = buildNotification();
-            if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+            if (Build.VERSION.SDK_INT >= 30) {
+                int ft = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+                if (UmaySos.hasLoc(this)) ft |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+                startForeground(NOTIF_ID, n, ft);
+            }
             else startForeground(NOTIF_ID, n);
         } catch (Exception e) {
             err = "Servis başlatılamadı: " + e.getMessage();
@@ -139,6 +165,7 @@ public class UmayService extends LifecycleService {
             wl.acquire(8L * 60 * 60 * 1000);
         } catch (Exception e) { }
         initTts();
+        startGuards();
         workExec.execute(new Runnable() {
             @Override
             public void run() {
@@ -527,6 +554,99 @@ public class UmayService extends LifecycleService {
         if (speakClips(one, urgent) || speakNow(text, urgent)) { if (urgent && vibrate) buzz(); }
     }
 
+    /* ---------- acil durum (sallama) ve pil uyarısı ---------- */
+    private void startGuards() {
+        try {
+            sensM = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+            Sensor acc = sensM == null ? null : sensM.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (acc != null) {
+                shakeL = new SensorEventListener() {
+                    @Override public void onSensorChanged(SensorEvent e) {
+                        double g = Math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]);
+                        if (g < 30.0) return;                              // ~3g: yürüme/koşmadan belirgin şekilde güçlü sallama
+                        long t = System.currentTimeMillis();
+                        if (t - shakeLast < 180) return;
+                        shakeLast = t;
+                        if (t - shakeFirst > 2200) { shakeFirst = t; shakeN = 0; }
+                        if (++shakeN >= 4) { shakeN = 0; shakeFirst = 0; startSosCountdown(); }
+                    }
+                    @Override public void onAccuracyChanged(Sensor s, int a) { }
+                };
+                sensM.registerListener(shakeL, acc, SensorManager.SENSOR_DELAY_GAME);
+            }
+        } catch (Throwable e) { }
+        try {
+            batR = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                    int st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                    boolean ch = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL;
+                    int pct = scale > 0 ? level * 100 / scale : level;
+                    if (ch || pct > 20) { bat15 = false; bat5 = false; return; }
+                    if (pct <= 5 && !bat5) { bat5 = true; bat15 = true; speakInfo("Pil yüzde beş. Hemen şarj edin."); }
+                    else if (pct <= 15 && !bat15) { bat15 = true; speakInfo("Pil yüzde on beş. Şarja takmanız önerilir."); }
+                }
+            };
+            registerReceiver(batR, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        } catch (Throwable e) { }
+    }
+
+    private void speakInfo(String text) {
+        say = text;
+        List<String> one = new ArrayList<String>(); one.add(text);
+        if (!speakClips(one, true)) speakNow(text, true);
+    }
+
+    private void startSosCountdown() {
+        if (sosPending) return;
+        if (UmaySos.contactNumber(this).isEmpty()) { speakInfo("Acil durum kişisi ayarlı değil. UMAY uygulamasından belirleyin."); return; }
+        sosPending = true;
+        buzz();
+        speakInfo("Acil durum mesajı sekiz saniye içinde gönderilecek. İptal etmek için bildirime dokunun.");
+        try {
+            Intent ci = new Intent(this, UmayService.class);
+            ci.setAction("SOS_CANCEL");
+            PendingIntent cp = PendingIntent.getService(this, 3, ci, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification n = new NotificationCompat.Builder(this, CH)
+                .setContentTitle("Acil durum mesajı gönderiliyor")
+                .setContentText("8 saniye içinde gidecek. İptal için dokunun.")
+                .setSmallIcon(getApplicationInfo().icon)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(cp)
+                .addAction(0, "İptal", cp)
+                .setAutoCancel(true)
+                .build();
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(NOTIF_ID + 1, n);
+        } catch (Throwable e) { }
+        sosRun = new Runnable() {
+            @Override public void run() {
+                sosPending = false;
+                try { NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(NOTIF_ID + 1); } catch (Throwable e) { }
+                workExec.execute(new Runnable() {
+                    @Override public void run() {
+                        final int code = UmaySos.send(UmayService.this);
+                        mainH.post(new Runnable() {
+                            @Override public void run() {
+                                if (code == 0) speakInfo("Acil durum mesajı gönderildi.");
+                                else speakInfo("Acil durum mesajı gönderilemedi. Lütfen telefonu kontrol edin.");
+                            }
+                        });
+                    }
+                });
+            }
+        };
+        mainH.postDelayed(sosRun, 8000);
+    }
+
+    private void cancelSos(boolean speak) {
+        if (!sosPending) return;
+        sosPending = false;
+        if (sosRun != null) mainH.removeCallbacks(sosRun);
+        try { NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(NOTIF_ID + 1); } catch (Throwable e) { }
+        if (speak) speakInfo("Acil durum iptal edildi.");
+    }
+
     private void buzz() {
         try {
             Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
@@ -541,6 +661,9 @@ public class UmayService extends LifecycleService {
         stopped = true;
         running = false;
         info = "durdu";
+        try { if (sensM != null && shakeL != null) sensM.unregisterListener(shakeL); } catch (Throwable e) { }
+        try { if (batR != null) unregisterReceiver(batR); } catch (Throwable e) { }
+        if (sosRun != null) mainH.removeCallbacks(sosRun);
         inst = null;
         try { if (provider != null) provider.unbindAll(); } catch (Exception e) { }
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }

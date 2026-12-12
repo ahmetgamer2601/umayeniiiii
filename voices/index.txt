@@ -352,3 +352,10 @@ Sağ tarafınız daha açık, o yöne kayın.|057dce47e4.ogg
 Önünüzde duvar olabilir, durun.|2f1c0a2cc2.ogg
 Önünüzde engel var, durun.|51bc678931.ogg
 Durun, önünüz kapalı.|3d70150a48.ogg
+Pil yüzde beş. Hemen şarj edin.|c78ab75415.ogg
+Pil yüzde on beş. Şarja takmanız önerilir.|99340153ed.ogg
+Acil durum mesajı sekiz saniye içinde gönderilecek. İptal etmek için bildirime dokunun.|895439c7ea.ogg
+Acil durum mesajı gönderildi.|e424091fcb.ogg
+Acil durum mesajı gönderilemedi. Lütfen telefonu kontrol edin.|7704766316.ogg
+Acil durum iptal edildi.|9c3e94e257.ogg
+Acil durum kişisi ayarlı değil. UMAY uygulamasından belirleyin.|d30413b2c8.ogg

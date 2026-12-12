@@ -166,6 +166,10 @@
     const t = T.map((x) => x.n).join(' ');
     if (!t) return { type: 'none' };
     if (/^(iptal|vazgec|bos ver|kapat|dur)$/.test(t)) return { type: 'cancel' };
+    if (/acil (durum )?kisi/.test(t)) return { type: 'setsos' };
+    if (/^(yardim cagir|yardim et|yardim edin|acil durum|acil yardim|imdat|beni kurtar)/.test(t)) return { type: 'sos' };
+    if (/\bneredeyim|\bnerdeyim|konumum|bulundugum yer|konumumu soyle/.test(t)) return { type: 'where' };
+    if (/^(tanitim|tanitimi|turu|tur baslat|ilk kurulum|kurulum|rehber)/.test(t)) return { type: 'tour' };
     if (/neler yapabilirsin|ne yapabilirsin|nasil kullan|komutlar|yardim/.test(t)) return { type: 'help' };
     if (/\balarm/.test(t)) return Object.assign({ type: 'alarm' }, parseAlarmTime(T, t, now));
     if (/saat kac|saati soyle|su an saat|saat ne/.test(t)) return { type: 'time' };
@@ -293,11 +297,12 @@
     if (t) A().show('“' + t + '”');
     return t;
   }
-  async function ask(q) {
-    await say(q);
+  async function ask(q, sf) {
+    sf = sf || say;
+    await sf(q);
     let t = await listenOnce(); let r = yesNo(t);
     if (r === null && lastAlts.length) for (const a of lastAlts) { r = yesNo(a); if (r !== null) break; }
-    if (r === null) { await say('Evet ya da hayır der misiniz?'); t = await listenOnce(); r = yesNo(t); if (r === null) for (const a of lastAlts) { r = yesNo(a); if (r !== null) break; } }
+    if (r === null) { await sf('Evet ya da hayır der misiniz?'); t = await listenOnce(); r = yesNo(t); if (r === null) for (const a of lastAlts) { r = yesNo(a); if (r !== null) break; } }
     return r === true;
   }
   async function contacts() {
@@ -327,7 +332,7 @@
     const n = N();
     switch (c.type) {
       case 'cancel': case 'none': return say('Tamam.');
-      case 'help': return say('Şunları yapabilirim: birini arayabilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.');
+      case 'help': return say('Şunları yapabilirim: birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.');
       case 'hello': return say('Merhaba, size nasıl yardımcı olabilirim?');
       case 'thanks': return say('Rica ederim.');
       case 'who': return say('Ben UMAY, görme engelliler için yön bulma asistanıyım.');
@@ -451,6 +456,29 @@
         try { await n.speak({ text: finalSay || 'Bitti.', lang: 'tr' }); } catch (e) {}
         return;
       }
+      case 'where': {
+        let r; try { r = await n.location(); } catch (e) { return say('Konum izni gerekiyor. Lütfen izin verin.'); }
+        if (!r || !r.found) return say('Konumunuzu bulamadım. Telefonun konum özelliği açık mı kontrol edin.');
+        return say(r.address ? 'Şu an ' + r.address + ' civarındasınız.' : 'Konumunuzu aldım ama adresini bulamadım. İnternet bağlantısı gerekebilir.');
+      }
+      case 'sos': {
+        const cur = await n.getSos().catch(() => ({}));
+        if (!cur.number) { await say('Acil durum kişisi ayarlı değil. Şimdi belirleyelim.'); return runCmd({ type: 'setsos' }, []); }
+        await say('Acil durum mesajı gönderiliyor.');
+        let r; try { r = await n.sosNow(); } catch (e) { return say('Mesaj gönderilemedi, SMS izni gerekiyor.'); }
+        return say(r.code === 0 ? (r.name || 'Kişi') + ' kişisine acil durum mesajı gönderildi.' : 'Mesaj gönderilemedi. Lütfen telefonu kontrol edin.');
+      }
+      case 'setsos': {
+        await say('Acil durumda kime haber verilsin?');
+        const q = await listen(); if (!q) return;
+        const p = await pickContact([q].concat(lastAlts)); if (!p) return;
+        if (await ask(p.name + ' acil durum kişisi olarak kaydedilsin mi? Acil durumda ona konumunuzu SMS ile göndereceğim.')) {
+          await n.setSos({ name: p.name, number: p.number });
+          return say('Kaydettim. Telefonu üç dört kez güçlüce sallayarak ya da yardım çağır diyerek acil mesaj gönderebilirsiniz.');
+        }
+        return say('Tamam, kaydetmedim.');
+      }
+      case 'tour': return tour();
       case 'chat':
         await say(c.reply || 'Bunu tam anlayamadım, tekrar söyler misiniz?');
         return true;
@@ -481,7 +509,7 @@
     }
   }
 
-  const QUICK = new Set(['agent', 'ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
+  const QUICK = new Set(['sos', 'setsos', 'where', 'tour', 'agent', 'ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
   function fromAI(r, local, names) {
     const t = r.action;
     const nm = (r.name || '').trim();
@@ -549,6 +577,32 @@
     }
   }
 
+  /* Sesli tanıtım ve kurulum: ilk açılışta kendiliğinden başlar, "tanıtım" diyerek ya da Ayarlar'dan yeniden çalışır. */
+  async function tour() {
+    if (busy) return;
+    const n = N(); if (!n) return;
+    busy = true; U.active = true;
+    try { localStorage.setItem('umay.toured', '1'); } catch (e) {}
+    const ts = async (t) => { A().show(t); try { await n.speak({ text: t, lang: 'tr' }); } catch (e) { await say(t); } };
+    try {
+      await ts('UMAY\'a hoş geldiniz. Ben görme engelliler için yön bulma asistanıyım. Şimdi kısa bir tanıtım yapacağım. Dilediğiniz an iptal diyerek çıkabilirsiniz.');
+      await ts('Önce izinler gerekiyor: kamera, mikrofon, rehber, konum ve mesaj. Telefon sizden izin isteyecek. Her soruya İzin ver deyin ya da yanınızdaki birinden yardım isteyin.');
+      try { await n.requestAll(); } catch (e) {}
+      await ts('Bana şunları söyleyebilirsiniz: Ahmet\'i ara. Anneme mesaj gönder. WhatsApp\'tan mesaj at. Saat kaç. Alarm kur. Neredeyim. Yol tarifi. Ya da sohbet edebiliriz.');
+      const cur = await n.getSos().catch(() => ({}));
+      if (!cur.number && await ask('Acil durumda haber verilecek bir kişi belirlemek ister misiniz?', ts)) { await runCmd({ type: 'setsos' }, []); }
+      const acc = await n.accessStatus().catch(() => ({ enabled: true }));
+      if (!acc.enabled && await ask('Diğer uygulamaları sesle yönetmem için erişilebilirlik izni vermek ister misiniz?', ts)) {
+        await ts('Ayarlar açılıyor. UMAY Sesli Yönetim\'i bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin.');
+        await n.openAccessSettings();
+        return;
+      }
+      await ts('Tanıtım bitti. Başlat düğmesiyle çevre algılamayı açarsınız. Konuş düğmesiyle bana komut verirsiniz. Acil durumda telefonu güçlüce sallayın ya da yardım çağır deyin. İyi yolculuklar.');
+    } catch (e) { try { A().status('Tanıtım hatası: ' + ((e && e.message) || e), true); } catch (e2) {} }
+    finally { busy = false; U.active = false; }
+  }
+  U.tour = tour;
+
   async function run() {
     if (busy) return;
     const app = A(), n = N(); if (!app || !n) return;
@@ -578,6 +632,19 @@
     if (!btn || !N()) return;
     U.available = true; btn.hidden = false;
     btn.addEventListener('click', run);
+    const sb = document.getElementById('sosbtn');
+    if (sb) {
+      sb.hidden = false; let armed = 0;
+      sb.addEventListener('click', async () => {
+        if (Date.now() - armed > 4000) { armed = Date.now(); sb.textContent = 'Göndermek için tekrar dokunun'; setTimeout(() => { if (Date.now() - armed >= 3900) sb.textContent = 'Acil durum'; }, 4000); return; }
+        armed = 0; sb.textContent = 'Acil durum';
+        if (busy) return; busy = true;
+        try { await runCmd({ type: 'sos' }, []); } catch (e) { try { await say('Gönderilemedi.'); } catch (e2) {} } finally { busy = false; }
+      });
+    }
+    const tb = document.getElementById('tourbtn'); if (tb) tb.addEventListener('click', tour);
+    const ss = document.getElementById('sosset'); if (ss) ss.addEventListener('click', async () => { if (busy) return; busy = true; try { await runCmd({ type: 'setsos' }, []); } catch (e) {} finally { busy = false; } });
+    try { if (!localStorage.getItem('umay.toured')) setTimeout(tour, 2500); } catch (e) {}
     const talkCheck = async () => {
       try { const r = await N().takeLaunchTalk(); if (r && r.talk) setTimeout(run, 700); } catch (e) {}
     };

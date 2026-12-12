@@ -47,7 +47,8 @@ import java.util.concurrent.ConcurrentHashMap;
         @Permission(alias = "contacts", strings = { Manifest.permission.READ_CONTACTS }),
         @Permission(alias = "call", strings = { Manifest.permission.CALL_PHONE }),
         @Permission(alias = "sms", strings = { Manifest.permission.SEND_SMS }),
-        @Permission(alias = "camera", strings = { Manifest.permission.CAMERA })
+        @Permission(alias = "camera", strings = { Manifest.permission.CAMERA }),
+        @Permission(alias = "loc", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION })
     }
 )
 public class UmayNativePlugin extends Plugin {
@@ -594,6 +595,90 @@ public class UmayNativePlugin extends Plugin {
                 else if ("read".equals(op)) { r.put("text", s.readScreen(40)); ok = true; }
                 else ok = s.global(op);
                 r.put("ok", ok);
+                call.resolve(r);
+            }
+        }).start();
+    }
+
+    /* ---------- konum ve acil durum ---------- */
+    @PluginMethod
+    public void requestAll(PluginCall call) {
+        requestPermissionForAliases(new String[] { "mic", "contacts", "call", "sms", "camera", "loc" }, call, "allCb");
+    }
+
+    @PermissionCallback
+    private void allCb(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("camera", getPermissionState("camera") == PermissionState.GRANTED);
+        r.put("mic", getPermissionState("mic") == PermissionState.GRANTED);
+        r.put("contacts", getPermissionState("contacts") == PermissionState.GRANTED);
+        r.put("sms", getPermissionState("sms") == PermissionState.GRANTED);
+        r.put("call", getPermissionState("call") == PermissionState.GRANTED);
+        r.put("loc", getPermissionState("loc") == PermissionState.GRANTED);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void location(PluginCall call) {
+        if (need(call, "loc", "locCb")) return;
+        doLocation(call);
+    }
+
+    @PermissionCallback
+    private void locCb(PluginCall call) {
+        if (getPermissionState("loc") != PermissionState.GRANTED) { call.reject("Konum izni verilmedi"); return; }
+        doLocation(call);
+    }
+
+    private void doLocation(final PluginCall call) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                android.location.Location l = UmaySos.fresh(getContext(), 7000);
+                JSObject r = new JSObject();
+                if (l == null) { r.put("found", false); call.resolve(r); return; }
+                r.put("found", true);
+                r.put("lat", l.getLatitude());
+                r.put("lng", l.getLongitude());
+                r.put("address", UmaySos.address(getContext(), l));
+                call.resolve(r);
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void setSos(PluginCall call) {
+        UmaySos.setContact(getContext(), call.getString("name", ""), call.getString("number", ""));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getSos(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("name", UmaySos.contactName(getContext()));
+        r.put("number", UmaySos.contactNumber(getContext()));
+        call.resolve(r);
+    }
+
+    /** Acil durum mesajını hemen gönderir (sesle komut ya da ekrandaki düğme). */
+    @PluginMethod
+    public void sosNow(final PluginCall call) {
+        if (getPermissionState("sms") != PermissionState.GRANTED) { requestPermissionForAlias("sms", call, "sosCb"); return; }
+        runSos(call);
+    }
+
+    @PermissionCallback
+    private void sosCb(PluginCall call) {
+        if (getPermissionState("sms") != PermissionState.GRANTED) { call.reject("SMS izni verilmedi"); return; }
+        runSos(call);
+    }
+
+    private void runSos(final PluginCall call) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                int code = UmaySos.send(getContext());
+                JSObject r = new JSObject();
+                r.put("code", code);
+                r.put("name", UmaySos.contactName(getContext()));
                 call.resolve(r);
             }
         }).start();
