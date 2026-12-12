@@ -4,14 +4,14 @@
 (function (root) {
   'use strict';
   const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite'];
-  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'agent', 'chat', 'help', 'cancel'];
+  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'agent', 'look', 'chat', 'help', 'cancel'];
   const SCHEMA = {
     type: 'OBJECT',
     properties: {
       action: { type: 'STRING', enum: ACTIONS },
       name: { type: 'STRING' }, text: { type: 'STRING' },
       hour: { type: 'INTEGER' }, minute: { type: 'INTEGER' }, minutes_from_now: { type: 'INTEGER' },
-      app: { type: 'STRING' }, query: { type: 'STRING' }, direction: { type: 'INTEGER' }, destination: { type: 'STRING' },
+      kind: { type: 'STRING' }, app: { type: 'STRING' }, query: { type: 'STRING' }, direction: { type: 'INTEGER' }, destination: { type: 'STRING' },
       target_language: { type: 'STRING' }, target_code: { type: 'STRING' },
       reply: { type: 'STRING' }
     },
@@ -32,6 +32,7 @@ Her cümle için JSON ile TEK bir eylem seç:
 - whatsapp: WhatsApp ile mesaj. name = kişi, text = mesaj metni (söylenmediyse boş).
 - search: bir uygulamada arama (YouTube, Spotify, Google, Harita, Trendyol). app = uygulama, query = aranacak şey.
 - agent: telefondaki bir uygulamada birden çok adımlı iş ("şuna gir şunu yap", "Instagram'da şu kişiye bak", "ayarlardan wifi'yi aç"). text = hedefin tam cümlesi.
+- look: kullanıcı kameraya bakılmasını istiyor. kind = scene (önümde/etrafımda ne var), money (elimdeki para), color (bu ne renk), read (şunu oku, ne yazıyor, tabela/etiket/menü).
 - tap: ekrandaki bir yazıya/düğmeye dokun, text = yazısı. type_text: açık yazı alanına yaz, text = yazı. scroll: direction 1 aşağı, -1 yukarı. back: geri. home: ana ekran. read_screen: ekrandakini oku.
 - chat: sohbet, bilgi sorusu ya da yukarıdakilere uymayan her şey. reply = kısa, doğal, kibar cevap.
 - help: neler yapabildiğini sorarsa. cancel: vazgeçerse.
@@ -126,6 +127,23 @@ Kurallar: Şifre, ödeme, para gönderme, hesap silme gibi işlemleri ASLA yapma
     if (!U.key) throw new Error('anahtar yok');
     const txt = 'Hedef: ' + goal + '\nYapılanlar: ' + (steps.length ? steps.join(' → ') : 'henüz yok') + '\nEkran:\n' + screen;
     try { return await hedged(modelOrder(), [{ role: 'user', parts: [{ text: txt }] }], { sys: ASYS, schema: ASCHEMA, tokens: 200, temp: 0.2, timeout: 9000 }, (x) => x && AOPS.includes(x.op)); }
+    catch (e) { guard(e); throw e; }
+  };
+
+  /* Kamera karesine bakar. kind: scene | money | color | read. Döner: {reply, text, lang, tr} */
+  const VSCHEMA = { type: 'OBJECT', properties: { reply: { type: 'STRING' }, text: { type: 'STRING' }, lang: { type: 'STRING' }, tr: { type: 'STRING' } }, required: ['reply'] };
+  const VSYS = {
+    base: 'Sen UMAY\'sın: görme engelli bir kullanıcının telefon kamerasından gelen fotoğrafa bakıp sesli cevap veriyorsun. Cevap Türkçe, doğal, sade; sayıları yazıyla yaz; emoji ve biçimlendirme yok. Emin olmadığın şeyi uydurma, "net göremiyorum" de.',
+    scene: 'Önündeki sahneyi kısa anlat: en fazla 4 cümle. Önce kullanıcının yürüyüşü için önemli olanlar (engel, merdiven, kapı, insan, araç, zemin), sonra genel ortam. Yönleri "solunuzda, önünüzde, sağınızda" ile ver. reply alanına yaz.',
+    money: 'Fotoğraftaki Türk lirası banknot ve madeni paraları say ve toplam tutarı söyle. Net göremiyorsan ya da emin değilsen bunu açıkça söyle; tahmin yürütme. Para yoksa "para göremiyorum" de. reply alanına yaz.',
+    color: 'Merkeze en yakın nesnenin rengini ve ne olduğunu söyle (ör. "koyu mavi bir tişört"). Birden çok renk varsa kısaca say. reply alanına yaz.',
+    read: 'Fotoğraftaki yazıları (tabela, etiket, menü, ilaç kutusu, belge) oku. text = görünen yazının tamamı sırasıyla, lang = yazının dili (BCP-47: tr, en, de...). Yazı Türkçe değilse tr = Türkçe çevirisi, Türkçeyse tr = boş. Yazı yoksa text boş bırak, reply = "Yazı göremedim". İlaç kutusunda tıbbi tavsiye verme, yalnızca yazanı oku. reply = text alanının çok kısa özeti.'
+  };
+  U.look = async function (kind, b64) {
+    if (!U.key) throw new Error('anahtar yok');
+    const k = VSYS[kind] ? kind : 'scene';
+    const contents = [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, { text: kind === 'read' ? 'Yazıyı oku.' : kind === 'money' ? 'Bu parayı say.' : kind === 'color' ? 'Bu ne renk?' : 'Önümde ne var?' }] }];
+    try { return await hedged(modelOrder(), contents, { sys: VSYS.base + '\n' + VSYS[k], schema: VSCHEMA, tokens: 700, timeout: 14000 }, (x) => x && typeof x.reply === 'string'); }
     catch (e) { guard(e); throw e; }
   };
   /* Bağlantıyı önceden ısıt (ilk sorgu gecikmesini azaltır). */

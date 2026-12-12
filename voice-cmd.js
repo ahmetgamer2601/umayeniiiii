@@ -166,6 +166,10 @@
     const t = T.map((x) => x.n).join(' ');
     if (!t) return { type: 'none' };
     if (/^(iptal|vazgec|bos ver|kapat|dur)$/.test(t)) return { type: 'cancel' };
+    if (/onumde ne var|etrafimda ne var|etrafi anlat|ne goruyorsun|karsimda ne var|burasi nasil bir yer|neye bakiyorum/.test(t)) return { type: 'look', kind: 'scene' };
+    if (/(kac (lira|para)|bu (kac )?(lira|para)|parayi (say|oku|tani)|paramin tutari|elimdeki para)/.test(t)) return { type: 'look', kind: 'money' };
+    if (/(bu ne renk|rengi ne|renk(i)? (ne|soyle)|ne renk)/.test(t)) return { type: 'look', kind: 'color' };
+    if (/(bunu oku|yaziyi oku|tabelayi oku|etiketi oku|menuyu oku|ne yaziyor|burada ne yaziyor|kutuyu oku|belgeyi oku)/.test(t)) return { type: 'look', kind: 'read' };
     if (/acil (durum )?kisi/.test(t)) return { type: 'setsos' };
     if (/^(yardim cagir|yardim et|yardim edin|acil durum|acil yardim|imdat|beni kurtar)/.test(t)) return { type: 'sos' };
     if (/\bneredeyim|\bnerdeyim|konumum|bulundugum yer|konumumu soyle/.test(t)) return { type: 'where' };
@@ -183,7 +187,7 @@
     if (/^(ana ekran|ana sayfa|ana ekrana|ana ekrana git|eve git|ana ekrana don)$/.test(t)) return { type: 'ui', op: 'home' };
     if (/\b(asagi)\b.*\b(kaydir|in|git)\b|^asagi$/.test(t)) return { type: 'ui', op: 'scroll_down' };
     if (/\b(yukari)\b.*\b(kaydir|cik|git)\b|^yukari$/.test(t)) return { type: 'ui', op: 'scroll_up' };
-    if (/ekranda ne var|ekrani oku|ekrani soyle|ne yaziyor|ekrana bak/.test(t)) return { type: 'ui', op: 'read' };
+    if (/ekranda ne var|ekrani oku|ekrani soyle|ekrana bak/.test(t)) return { type: 'ui', op: 'read' };
     { const mt = t.match(/^(.+?)\s*(e|a|ye|ya)?\s+(dokun|tikla|bas)$/); if (mt && mt[1]) return { type: 'ui', op: 'tap', text: T.slice(0, mt[1].split(' ').length).map((x) => x.raw).join(' ') }; }
     if (/^yaz\s+\S/.test(t) && !T.some((x) => SMS_N.has(x.n))) return { type: 'ui', op: 'type', text: T.slice(1).map((x) => x.raw).join(' ') };
     // uygulama içinde arama: "youtube'a gir tarkan arat", "spotify'da sezen aksu ara"
@@ -332,7 +336,7 @@
     const n = N();
     switch (c.type) {
       case 'cancel': case 'none': return say('Tamam.');
-      case 'help': return say('Şunları yapabilirim: birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.');
+      case 'help': return say('Şunları yapabilirim: kameraya bakıp önünüzde ne olduğunu, parayı, rengi ya da yazıyı söyleyebilir, birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.');
       case 'hello': return say('Merhaba, size nasıl yardımcı olabilirim?');
       case 'thanks': return say('Rica ederim.');
       case 'who': return say('Ben UMAY, görme engelliler için yön bulma asistanıyım.');
@@ -456,6 +460,24 @@
         try { await n.speak({ text: finalSay || 'Bitti.', lang: 'tr' }); } catch (e) {}
         return;
       }
+      case 'look': {
+        if (!(window.UmayAI && UmayAI.available)) return say('Kameraya bakmam için internet gerekiyor.');
+        let snap;
+        vib(); A().show('Bakıyorum…');
+        try { snap = await n.snapshot(); } catch (e) { return say('Kamera şu an kapalı. Önce Başlat düğmesine basın.'); }
+        await say(c.kind === 'read' ? 'Okuyorum.' : 'Bakıyorum.');
+        let r; try { r = await UmayAI.look(c.kind, snap.b64); } catch (e) { return say('Görüntüyü yorumlayamadım. Tekrar dener misiniz?'); }
+        if (logRec) logRec.look = { kind: c.kind, reply: (r.reply || '').slice(0, 120) };
+        if (c.kind !== 'read') return say(r.reply || 'Net göremedim.');
+        const txt = (r.text || '').trim();
+        if (!txt) return say(r.reply || 'Yazı göremedim. Kamerayı biraz yaklaştırıp tekrar deneyin.');
+        const lang = String(r.lang || 'tr').slice(0, 2).toLowerCase();
+        if (lang === 'tr' || !(r.tr || '').trim()) return say('Şöyle yazıyor: ' + txt);
+        const NAMES = { en: 'İngilizce', de: 'Almanca', fr: 'Fransızca', es: 'İspanyolca', it: 'İtalyanca', ar: 'Arapça', ru: 'Rusça', ja: 'Japonca', zh: 'Çince', ko: 'Korece' };
+        A().show(txt);
+        if (await ask('Yabancı dilde bir yazı görüyorum, ' + (NAMES[lang] || 'başka bir dil') + ' görünüyor. Türkçeye çevireyim mi?')) return say('Türkçesi: ' + r.tr);
+        return say('Tamam.');
+      }
       case 'where': {
         let r; try { r = await n.location(); } catch (e) { return say('Konum izni gerekiyor. Lütfen izin verin.'); }
         if (!r || !r.found) return say('Konumunuzu bulamadım. Telefonun konum özelliği açık mı kontrol edin.');
@@ -509,7 +531,7 @@
     }
   }
 
-  const QUICK = new Set(['sos', 'setsos', 'where', 'tour', 'agent', 'ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
+  const QUICK = new Set(['look', 'sos', 'setsos', 'where', 'tour', 'agent', 'ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
   function fromAI(r, local, names) {
     const t = r.action;
     const nm = (r.name || '').trim();
@@ -530,6 +552,7 @@
     if (t === 'type_text') return [{ type: 'ui', op: 'type', text: r.text || '' }, names];
     if (t === 'scroll') return [{ type: 'ui', op: r.direction < 0 ? 'scroll_up' : 'scroll_down' }, names];
     if (t === 'back' || t === 'home') return [{ type: 'ui', op: t }, names];
+    if (t === 'look') return [{ type: 'look', kind: /money|para/.test(r.kind || '') ? 'money' : /color|renk/.test(r.kind || '') ? 'color' : /read|oku/.test(r.kind || '') ? 'read' : 'scene' }, names];
     if (t === 'agent') return [{ type: 'agent', goal: r.text || '' }, names];
     if (t === 'read_screen') return [{ type: 'ui', op: 'read' }, names];
     if (t === 'chat') return [{ type: 'chat', reply: r.reply }, names];

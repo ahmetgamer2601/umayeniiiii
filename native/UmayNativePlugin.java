@@ -683,4 +683,27 @@ public class UmayNativePlugin extends Plugin {
             }
         }).start();
     }
+
+    /** Çalışan servisten anlık kamera karesi (JPEG, base64). */
+    @PluginMethod
+    public void snapshot(final PluginCall call) {
+        final UmayService sv = UmayService.inst;
+        if (sv == null || !UmayService.running) { call.reject("Kamera kapalı"); return; }
+        sv.snapJpeg = null;
+        sv.wantSnap = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                long t0 = System.currentTimeMillis();
+                while (sv.snapJpeg == null && System.currentTimeMillis() - t0 < 4000) {
+                    try { Thread.sleep(40); } catch (InterruptedException e) { }
+                }
+                byte[] j = sv.snapJpeg;
+                sv.wantSnap = false;
+                if (j == null || j.length == 0) { call.reject("Kare alınamadı"); return; }
+                JSObject r = new JSObject();
+                r.put("b64", android.util.Base64.encodeToString(j, android.util.Base64.NO_WRAP));
+                call.resolve(r);
+            }
+        }).start();
+    }
 }

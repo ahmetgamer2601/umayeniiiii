@@ -18,6 +18,8 @@ import android.hardware.SensorManager;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.graphics.Bitmap;
+import android.graphics.Matrix;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -84,6 +86,8 @@ public class UmayService extends LifecycleService {
     private SensorEventListener shakeL;
     private int shakeN = 0;
     private long shakeFirst = 0, shakeLast = 0;
+    volatile boolean wantSnap = false;
+    volatile byte[] snapJpeg = null;
     private boolean sosPending = false;
     private Runnable sosRun;
     private BroadcastReceiver batR;
@@ -472,6 +476,16 @@ public class UmayService extends LifecycleService {
     private void onFrame(ImageProxy image) throws Exception {
         long now = System.currentTimeMillis();
         if (stopped || detector == null || speaker == null) return;
+        if (wantSnap) {
+            try {
+                ImageProxy.PlaneProxy sp = image.getPlanes()[0];
+                ByteBuffer sb = sp.getBuffer();
+                byte[] sd = new byte[sb.remaining()];
+                sb.get(sd);
+                makeSnap(sd, sp.getRowStride(), sp.getPixelStride(), image.getWidth(), image.getHeight(), image.getImageInfo().getRotationDegrees());
+            } catch (Throwable e) { snapJpeg = new byte[0]; }
+            wantSnap = false;
+        }
         if (now - lastFrameAt < 1000L / fpsLimit) return;
         lastFrameAt = now;
         long t0 = System.nanoTime();
@@ -645,6 +659,29 @@ public class UmayService extends LifecycleService {
         if (sosRun != null) mainH.removeCallbacks(sosRun);
         try { NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(NOTIF_ID + 1); } catch (Throwable e) { }
         if (speak) speakInfo("Acil durum iptal edildi.");
+    }
+
+    /** Anlık kare -> JPEG (en uzun kenar 960 px). Yapay zekaya görüntü göndermek için. */
+    private void makeSnap(byte[] d, int rowStride, int pix, int w, int h, int rot) {
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            int ro = y * rowStride;
+            for (int x = 0; x < w; x++) {
+                int o = ro + x * pix;
+                px[y * w + x] = 0xff000000 | ((d[o] & 0xff) << 16) | ((d[o + 1] & 0xff) << 8) | (d[o + 2] & 0xff);
+            }
+        }
+        Bitmap b = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+        float sc = Math.min(1f, 960f / Math.max(w, h));
+        Matrix m = new Matrix();
+        m.postRotate(rot);
+        m.postScale(sc, sc);
+        Bitmap r = Bitmap.createBitmap(b, 0, 0, w, h, m, true);
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        r.compress(Bitmap.CompressFormat.JPEG, 78, bo);
+        snapJpeg = bo.toByteArray();
+        if (r != b) r.recycle();
+        b.recycle();
     }
 
     private void buzz() {
