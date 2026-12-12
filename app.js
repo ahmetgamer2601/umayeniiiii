@@ -12,13 +12,16 @@
   };
 
   /* ---------- ayarlar ---------- */
-  const DEF = { thr: 0.45, rep: 10, rate: 1.0, fps: 4, boxes: true, speakOn: true, vibrate: true, natural: true };
+  el.contrast = $('contrast'); el.big = $('big');
+  const DEF = { thr: 0.45, rep: 10, rate: 1.0, fps: 4, boxes: true, speakOn: true, vibrate: true, natural: true, contrast: false, big: false };
   let S = Object.assign({}, DEF);
   try { Object.assign(S, JSON.parse(localStorage.getItem('umay.settings') || '{}')); } catch (e) {}
   function saveS() { try { localStorage.setItem('umay.settings', JSON.stringify(S)); } catch (e) {} }
   function syncUI() {
     el.thr.value = S.thr; el.rep.value = S.rep; el.rate.value = S.rate; el.fps.value = S.fps;
     el.boxes.checked = S.boxes; el.speakOn.checked = S.speakOn; el.vibrate.checked = S.vibrate; el.natural.checked = S.natural;
+    el.contrast.checked = !!S.contrast; el.big.checked = !!S.big;
+    document.body.classList.toggle('hc', !!S.contrast); document.body.classList.toggle('big', !!S.big);
     el.vThr.textContent = Math.round(S.thr * 100) + '%'; el.vRep.textContent = S.rep + ' sn';
     el.vRate.textContent = Number(S.rate).toFixed(2) + '×'; el.vFps.textContent = S.fps;
   }
@@ -28,6 +31,8 @@
   el.boxes.addEventListener('change', () => { S.boxes = el.boxes.checked; saveS(); if (!S.boxes) clearOverlay(); });
   el.speakOn.addEventListener('change', () => { S.speakOn = el.speakOn.checked; saveS(); });
   el.vibrate.addEventListener('change', () => { S.vibrate = el.vibrate.checked; saveS(); });
+  el.contrast.addEventListener('change', () => { S.contrast = el.contrast.checked; saveS(); syncUI(); });
+  el.big.addEventListener('change', () => { S.big = el.big.checked; saveS(); syncUI(); });
   el.natural.addEventListener('change', () => {
     S.natural = el.natural.checked; saveS();
     if (window.UmayVoice) { UmayVoice.enabled = S.natural; if (S.natural && running) UmayVoice.load(voiceStatus); }
@@ -311,6 +316,24 @@
     show: (t) => setSay(t),
     status: (t, err) => setStatus(t, err),
     say: (t, cb) => { const p = S.speakOn; S.speakOn = true; try { return speak(t, false, cb); } finally { S.speakOn = p; } },
+    /* Sesli ayar değiştirme: what = rate | rep | thr (dir>0: hızlı/sık/hassas), vib | contrast | big | volkey (on: true/false) */
+    tune: async (what, dir, on) => {
+      const LIM = { rate: [0.7, 1.5, 0.1], rep: [3, 20, 3], thr: [0.25, 0.75, 0.05] };
+      let msg = '';
+      if (LIM[what]) {
+        const [lo, hi, st] = LIM[what]; const old = S[what];
+        const d = (what === 'rate' ? 1 : -1) * dir;                         // rep ve thr küçülünce daha sık / daha hassas
+        S[what] = Math.min(hi, Math.max(lo, Math.round((old + d * st) * 100) / 100));
+        if (S[what] === old) return what === 'rate' ? (dir > 0 ? 'Konuşma zaten en hızlı.' : 'Konuşma zaten en yavaş.') : what === 'rep' ? (dir > 0 ? 'Uyarılar zaten en sık.' : 'Uyarılar zaten en seyrek.') : (dir > 0 ? 'Hassasiyet zaten en yüksek.' : 'Hassasiyet zaten en düşük.');
+        msg = what === 'rate' ? (dir > 0 ? 'Konuşma hızlandı.' : 'Konuşma yavaşladı.') : what === 'rep' ? (dir > 0 ? 'Uyarılar sıklaştı.' : 'Uyarılar seyrekleşti.') : (dir > 0 ? 'Hassasiyet artırıldı.' : 'Hassasiyet azaltıldı.');
+      } else if (what === 'vib') { S.vibrate = !!on; msg = on ? 'Titreşim açıldı.' : 'Titreşim kapatıldı.'; }
+      else if (what === 'contrast') { S.contrast = !!on; msg = on ? 'Yüksek kontrast açıldı.' : 'Yüksek kontrast kapatıldı.'; }
+      else if (what === 'big') { S.big = !!on; msg = on ? 'Büyük yazı açıldı.' : 'Büyük yazı kapatıldı.'; }
+      else if (what === 'volkey') { try { await NAT().setPref({ key: 'volkey', value: !!on }); } catch (e) {} msg = on ? 'Ses tuşuna iki kez basınca dinleme açıldı.' : 'Ses tuşuyla dinleme kapatıldı.'; }
+      saveS(); syncUI(); if (speaker) speaker.repeatMs = S.rep * 1000;
+      try { const n = NAT(); if (n && running) await n.tuneService({ thr: S.thr, rep: S.rep, fps: S.fps, rate: S.rate, vibrate: S.vibrate }); } catch (e) {}
+      return msg;
+    },
     stopSpeech: () => {
       if (window.UmayVoice) UmayVoice.stop();
       try { speechSynthesis.cancel(); } catch (e) {}

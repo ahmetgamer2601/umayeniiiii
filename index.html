@@ -54,6 +54,17 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
 .stats{display:flex;gap:14px;font-size:12px;color:var(--mute);flex-wrap:wrap}
 .note{font-size:12.5px;color:var(--mute);line-height:1.5}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+body.hc{--bg:#000;--panel:#000;--line:#fff;--fg:#fff;--mute:#e8e8e8;--acc:#ffd400;--acc2:#ffd400;--warn:#ffd400;--bad:#ff8a8a}
+body.hc .go,body.hc .go.talk{background:#ffd400;color:#000;border:3px solid #fff}
+body.hc .go.stop{background:#000;color:#fff;border:3px solid #fff}
+body.hc #sosbtn{background:#fff!important;color:#b00020!important;border:3px solid #b00020}
+body.hc .sec,body.hc details,body.hc .say{border:2px solid #fff}
+body.big{font-size:20px}
+body.big .say{font-size:28px}
+body.big button{font-size:22px;min-height:72px}
+body.big .sec{font-size:19px;min-height:60px}
+body.big label.chk,body.big label.f{font-size:19px}
+body.big summary{font-size:21px}
 </style>
 </head>
 <body>
@@ -64,8 +75,8 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
   </header>
 
   <div class="view" id="view">
-    <video id="video" playsinline muted autoplay></video>
-    <canvas id="overlay"></canvas>
+    <video id="video" playsinline muted autoplay aria-hidden="true"></video>
+    <canvas id="overlay" aria-hidden="true"></canvas>
     <div class="idle" id="idle">
       <img src="logo.webp" alt="">
       <div>Kamerayı çevrenize doğrultun.<br>Başlat'a dokununca algılama ve sesli uyarı açılır.</div>
@@ -101,6 +112,8 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
       <label class="chk"><input type="checkbox" id="boxes"> Kutuları ekranda göster</label>
       <label class="chk"><input type="checkbox" id="speakOn"> Sesli uyarı açık</label>
       <label class="chk"><input type="checkbox" id="vibrate"> Yakın engelde titreşim (Android)</label>
+      <label class="chk"><input type="checkbox" id="contrast"> Yüksek kontrast (az görenler için)</label>
+      <label class="chk"><input type="checkbox" id="big"> Büyük yazı ve düğmeler</label>
       <label class="chk"><input type="checkbox" id="natural"> Doğal ses (çevrimdışı, ilk açılışta yüklenir)</label>
       <button class="sec" id="tourbtn" type="button">Sesli tanıtımı başlat</button>
       <button class="sec" id="sosset" type="button">Acil durum kişisini belirle</button>
@@ -113,11 +126,11 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
   <p class="note">Bu bir ön denemedir; güvenlik amacıyla tek başına güvenilmemelidir. Ekran açık kalmalı. Görüntü cihazınızdan çıkmaz, her şey telefonda işlenir.</p>
 </div>
 
-<script src="umay-voice.js?v=24"></script>
-<script src="core.js?v=24"></script>
-<script src="app.js?v=24"></script>
+<script src="umay-voice.js?v=25"></script>
+<script src="core.js?v=25"></script>
+<script src="app.js?v=25"></script>
 <script src="ai-config.js"></script>
-<script src="umay-ai.js?v=24"></script>
-<script src="voice-cmd.js?v=24"></script>
+<script src="umay-ai.js?v=25"></script>
+<script src="voice-cmd.js?v=25"></script>
 </body>
 </html>

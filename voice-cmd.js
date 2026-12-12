@@ -170,6 +170,20 @@
     if (/(kac (lira|para)|bu (kac )?(lira|para)|parayi (say|oku|tani)|paramin tutari|elimdeki para)/.test(t)) return { type: 'look', kind: 'money' };
     if (/(bu ne renk|rengi ne|renk(i)? (ne|soyle)|ne renk)/.test(t)) return { type: 'look', kind: 'color' };
     if (/(bunu oku|yaziyi oku|tabelayi oku|etiketi oku|menuyu oku|ne yaziyor|burada ne yaziyor|kutuyu oku|belgeyi oku)/.test(t)) return { type: 'look', kind: 'read' };
+    {
+      const tn = (what, dir, on) => ({ type: 'tune', what, dir, on });
+      if (/titresim/.test(t)) return /kapat|kapa|kes|istemiyorum/.test(t) ? tn('vib', 0, false) : /\b(ac|acik)\b/.test(t) ? tn('vib', 0, true) : { type: 'unknown', text: raw };
+      if (/kontrast/.test(t)) return tn('contrast', 0, !/kapat|kapa|kes/.test(t));
+      if (/(buyuk yazi|yazilari buyut|yaziyi buyut)/.test(t)) return tn('big', 0, !/kapat|kapa|kes/.test(t));
+      if (/yazilari kucult|yaziyi kucult/.test(t)) return tn('big', 0, false);
+      if (/ses tusu/.test(t) && /(kapat|kapa|kes|ac)/.test(t)) return tn('volkey', 0, !/kapat|kapa|kes/.test(t));
+      if (/(daha )?yavas konus|konusmayi yavaslat|yavaslat/.test(t)) return tn('rate', -1);
+      if (/(daha )?hizli konus|konusmayi hizlandir|hizlandir/.test(t)) return tn('rate', 1);
+      if (/(uyarilari|uyarilar).*sik|daha sik uyar/.test(t)) return tn('rep', 1);
+      if (/(seyrelt|seyrek|daha az uyar|uyarilari azalt|uyarilar azalt)/.test(t)) return tn('rep', -1);
+      if (/(hassasiyet).*(artir|yukselt|arttir|yuksel)|daha hassas/.test(t)) return tn('thr', 1);
+      if (/(hassasiyet).*(azalt|dusur|kis|dusuk)|daha az hassas/.test(t)) return tn('thr', -1);
+    }
     if (/acil (durum )?kisi/.test(t)) return { type: 'setsos' };
     if (/^(yardim cagir|yardim et|yardim edin|acil durum|acil yardim|imdat|beni kurtar)/.test(t)) return { type: 'sos' };
     if (/\bneredeyim|\bnerdeyim|konumum|bulundugum yer|konumumu soyle/.test(t)) return { type: 'where' };
@@ -478,6 +492,7 @@
         if (await ask('Yabancı dilde bir yazı görüyorum, ' + (NAMES[lang] || 'başka bir dil') + ' görünüyor. Türkçeye çevireyim mi?')) return say('Türkçesi: ' + r.tr);
         return say('Tamam.');
       }
+      case 'tune': return say(await A().tune(c.what, c.dir, c.on));
       case 'where': {
         let r; try { r = await n.location(); } catch (e) { return say('Konum izni gerekiyor. Lütfen izin verin.'); }
         if (!r || !r.found) return say('Konumunuzu bulamadım. Telefonun konum özelliği açık mı kontrol edin.');
@@ -531,7 +546,7 @@
     }
   }
 
-  const QUICK = new Set(['look', 'sos', 'setsos', 'where', 'tour', 'agent', 'ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
+  const QUICK = new Set(['tune', 'look', 'sos', 'setsos', 'where', 'tour', 'agent', 'ui', 'search', 'none', 'cancel', 'help', 'time', 'date', 'battery', 'volume', 'hello', 'thanks', 'who', 'how']);
   function fromAI(r, local, names) {
     const t = r.action;
     const nm = (r.name || '').trim();

@@ -661,6 +661,12 @@ public class UmayService extends LifecycleService {
         if (speak) speakInfo("Acil durum iptal edildi.");
     }
 
+    /** Çalışırken ayar değişikliği (sesle "daha yavaş konuş" vb.). */
+    void tune(float t, int rep, int fps, float r, boolean vib) {
+        thr = t; repSec = rep; fpsLimit = Math.max(1, fps); rate = r; vibrate = vib;
+        try { if (tts != null) tts.setSpeechRate(r); } catch (Exception e) { }
+    }
+
     /** Anlık kare -> JPEG (en uzun kenar 960 px). Yapay zekaya görüntü göndermek için. */
     private void makeSnap(byte[] d, int rowStride, int pix, int w, int h, int rot) {
         int[] px = new int[w * h];

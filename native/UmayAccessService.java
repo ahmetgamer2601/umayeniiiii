@@ -16,6 +16,28 @@ public class UmayAccessService extends AccessibilityService {
     @Override protected void onServiceConnected() { inst = this; }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
     @Override public void onInterrupt() { }
+
+    private long lastVolUp = 0;
+    /** Ses artırma tuşuna 0,5 sn içinde iki kez basınca UMAY dinlemeye başlar (ayrıca sesle kapatılabilir). */
+    @Override
+    protected boolean onKeyEvent(android.view.KeyEvent e) {
+        try {
+            if (e.getKeyCode() != android.view.KeyEvent.KEYCODE_VOLUME_UP) return false;
+            if (!getSharedPreferences("umay", MODE_PRIVATE).getBoolean("volkey", true)) return false;
+            if (e.getAction() != android.view.KeyEvent.ACTION_DOWN || e.getRepeatCount() > 0) return false;
+            long t = System.currentTimeMillis();
+            if (t - lastVolUp < 500) {
+                lastVolUp = 0;
+                android.content.Intent i = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                i.putExtra("talk", true);
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                startActivity(i);
+                return true;
+            }
+            lastVolUp = t;
+        } catch (Throwable x) { }
+        return false;
+    }
     @Override public boolean onUnbind(android.content.Intent i) { inst = null; return super.onUnbind(i); }
     @Override public void onDestroy() { inst = null; super.onDestroy(); }
 

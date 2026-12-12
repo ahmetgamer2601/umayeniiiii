@@ -706,4 +706,18 @@ public class UmayNativePlugin extends Plugin {
             }
         }).start();
     }
+
+    @PluginMethod
+    public void tuneService(PluginCall call) {
+        UmayService sv = UmayService.inst;
+        if (sv != null) sv.tune((float) call.getDouble("thr", 0.45).doubleValue(), call.getInt("rep", 10), call.getInt("fps", 4),
+            (float) call.getDouble("rate", 1.0).doubleValue(), Boolean.TRUE.equals(call.getBoolean("vibrate", true)));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setPref(PluginCall call) {
+        getContext().getSharedPreferences("umay", Context.MODE_PRIVATE).edit().putBoolean(call.getString("key", "x"), Boolean.TRUE.equals(call.getBoolean("value", false))).apply();
+        call.resolve();
+    }
 }
