@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite'];
-  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'agent', 'look', 'chat', 'help', 'cancel'];
+  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'agent', 'look', 'share', 'stop_share', 'read_notifications', 'chat', 'help', 'cancel'];
   const SCHEMA = {
     type: 'OBJECT',
     properties: {
@@ -32,7 +32,8 @@ Her cümle için JSON ile TEK bir eylem seç:
 - whatsapp: WhatsApp ile mesaj. name = kişi, text = mesaj metni (söylenmediyse boş).
 - search: bir uygulamada arama (YouTube, Spotify, Google, Harita, Trendyol). app = uygulama, query = aranacak şey.
 - agent: telefondaki bir uygulamada birden çok adımlı iş ("şuna gir şunu yap", "Instagram'da şu kişiye bak", "ayarlardan wifi'yi aç"). text = hedefin tam cümlesi.
-- look: kullanıcı kameraya bakılmasını istiyor. kind = scene (önümde/etrafımda ne var), money (elimdeki para), color (bu ne renk), read (şunu oku, ne yazıyor, tabela/etiket/menü).
+- look: kullanıcı kameraya bakılmasını istiyor. kind = scene (önümde/etrafımda ne var), money (elimdeki para), color (bu ne renk), read (şunu oku, ne yazıyor, tabela/etiket/menü), bus (hangi otobüs/tramvay geliyor), traffic (trafik/yaya ışığı), product (bu ne ürün, son kullanma tarihi), find (kapı, asansör, tuvalet, merdiven, çıkış gibi bir şeyi bul; query = aranan şey).
+- share: konumumu yakınıma paylaş. stop_share: paylaşımı durdur. read_notifications: yeni mesajlarımı/bildirimlerimi oku.
 - tap: ekrandaki bir yazıya/düğmeye dokun, text = yazısı. type_text: açık yazı alanına yaz, text = yazı. scroll: direction 1 aşağı, -1 yukarı. back: geri. home: ana ekran. read_screen: ekrandakini oku.
 - chat: sohbet, bilgi sorusu ya da yukarıdakilere uymayan her şey. reply = kısa, doğal, kibar cevap.
 - help: neler yapabildiğini sorarsa. cancel: vazgeçerse.
@@ -41,7 +42,9 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
 
   const U = { history: [], last: null };
   Object.defineProperty(U, 'key', { get: () => (root.UMAY_AI && root.UMAY_AI.key) || '' });
-  Object.defineProperty(U, 'available', { get: () => !!U.key && navigator.onLine !== false && !(U.disabledUntil && Date.now() < U.disabledUntil) });
+  Object.defineProperty(U, 'gkey', { get: () => (root.UMAY_AI && root.UMAY_AI.groq) || '' });
+  Object.defineProperty(U, 'hasGemini', { get: () => !!U.key && navigator.onLine !== false && !(U.disabledUntil && Date.now() < U.disabledUntil) });
+  Object.defineProperty(U, 'available', { get: () => (!!U.key || !!U.gkey) && navigator.onLine !== false && !(U.disabledUntil && Date.now() < U.disabledUntil) });
 
   function nowText() {
     const d = new Date();
@@ -68,7 +71,54 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
   }
 
   /* Bir model için denemeler: önce şemalı+düşünmesiz (hızlı), 400 gelirse sadeleştir. */
+  /* Groq (OpenAI uyumlu, çok hızlı): yalnızca metin. Şemayı JSON alan listesi olarak istemde anlatırız. */
+  const GROQ_MODELS = ['groq:openai/gpt-oss-20b', 'groq:llama-3.3-70b-versatile'];
+  function schemaHint(sc) {
+    if (!sc || !sc.properties) return '';
+    return '\nCevabı SADECE tek bir JSON nesnesi olarak ver. Alanlar: ' + Object.keys(sc.properties).map((k) => { const p = sc.properties[k]; return k + (p.enum ? ' (' + p.enum.join(' | ') + ')' : ''); }).join(', ') + '. Gerekli: ' + (sc.required || []).join(', ') + '.';
+  }
+  async function groqChat(model, contents, opt) {
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), opt.timeout || 9000);
+    try {
+      const msgs = [{ role: 'system', content: opt.sys + schemaHint(opt.schema) + '\n' + nowText() }];
+      contents.forEach((c) => msgs.push({ role: c.role === 'model' ? 'assistant' : 'user', content: c.parts.map((p) => p.text || '').join('\n') }));
+      const body = { model, messages: msgs, response_format: { type: 'json_object' }, temperature: opt.temp == null ? 0.3 : opt.temp, max_completion_tokens: Math.max(300, opt.tokens || 400) };
+      if (/gpt-oss/.test(model)) body.reasoning_effort = 'low';
+      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + U.gkey }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error((j.error && j.error.message) || ('Groq HTTP ' + r.status)); e.status = r.status; throw e; }
+      const t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+      if (!t) throw new Error('boş cevap');
+      return JSON.parse(String(t).replace(/^```json\s*|```$/g, ''));
+    } finally { clearTimeout(tm); }
+  }
+  U.transcribe = async function (b64, names) {
+    if (!U.gkey) throw new Error('groq anahtarı yok');
+    const bin = atob(b64); const arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const fd = new FormData();
+    fd.append('file', new Blob([arr], { type: 'audio/wav' }), 'rec.wav');
+    fd.append('model', 'whisper-large-v3-turbo'); fd.append('language', 'tr'); fd.append('temperature', '0'); fd.append('response_format', 'json');
+    if (names) fd.append('prompt', ('Telefona verilen Türkçe komut. Rehber isimleri: ' + names).slice(0, 500));
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', signal: ctl.signal, headers: { Authorization: 'Bearer ' + U.gkey }, body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error((j.error && j.error.message) || ('Groq HTTP ' + r.status)); e.status = r.status; throw e; }
+      let t = String(j.text || '').trim();
+      if (/^(altyazı|izlediğiniz için|abone ol|teşekkürler\.?$)/i.test(t) && t.length < 40) t = '';   // sessizlikte Whisper'ın bilinen uydurma cümleleri
+      return t;
+    } finally { clearTimeout(tm); }
+  };
+
   async function runModel(model, contents, opt, valid) {
+    if (model.indexOf('groq:') === 0) {
+      let last = null;
+      for (let k = 0; k < 2; k++) {
+        try { const r = await groqChat(model.slice(5), contents, opt); if (!valid(r)) throw new Error('geçersiz cevap'); return r; }
+        catch (e) { last = e; if (e.status && e.status !== 400) throw e; if (e.message !== 'geçersiz cevap' && e.status !== 400) throw e; }
+      }
+      throw last;
+    }
     const tries = [{ schema: opt.schema, think: false }, { schema: opt.schema, think: undefined }, { schema: null, think: undefined }];
     let last = null;
     for (const t of tries) {
@@ -83,13 +133,15 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
 
   /* Hızlı olan kazansın: birincil model 2,2 sn içinde yanıt vermezse (ya da hata verirse) sıradaki model de başlar. */
   function hedged(models, contents, opt, valid) {
+    const media = contents.some((c) => c.parts.some((p) => p.inlineData));
+    models = models.filter((m) => !(media && m.indexOf('groq:') === 0));
     return new Promise((resolve, reject) => {
       let i = 0, running = 0, done = false, lastErr = null, timer = null;
       function fatal(e) { return e && (e.status === 401 || e.status === 403); }
       function launch() {
         if (done || i >= models.length) { if (!done && running === 0) { done = true; reject(lastErr || new Error('cevap alınamadı')); } return; }
         const m = models[i++]; running++;
-        clearTimeout(timer); timer = setTimeout(launch, 2200);
+        clearTimeout(timer); timer = setTimeout(launch, 1600);
         runModel(m, contents, opt, valid).then((r) => { if (!done) { done = true; clearTimeout(timer); U.last = m; resolve(r); } },
           (e) => { lastErr = e; running--; if (done) return; if (fatal(e)) { done = true; clearTimeout(timer); reject(e); return; } launch(); });
       }
@@ -97,7 +149,12 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
     });
   }
 
-  function modelOrder() { return U.last ? [U.last].concat(MODELS.filter((m) => m !== U.last)) : MODELS.slice(); }
+  function modelOrder() {
+    const g = U.gkey ? GROQ_MODELS.slice() : [];
+    const m = U.key ? MODELS.slice() : [];
+    const all = g.concat(m);
+    return U.last && all.indexOf(U.last) > 0 ? [U.last].concat(all.filter((x) => x !== U.last)) : all;
+  }
   function guard(e) {
     if (e && e.status === 429) U.disabledUntil = Date.now() + 45000;
     if (e && (e.status === 401 || e.status === 403)) U.disabledUntil = Date.now() + 600000;
@@ -105,11 +162,34 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
 
   /* text: kullanıcının söylediği cümle. Döner: {action, name, text, ..., reply} */
   U.ask = async function (text) {
-    if (!U.key) throw new Error('anahtar yok');
+    if (!U.key && !U.gkey) throw new Error('anahtar yok');
     const contents = U.history.slice(-14).concat([{ role: 'user', parts: [{ text }] }]);
     try {
       const r = await hedged(modelOrder(), contents, { sys: SYS, schema: SCHEMA, tokens: 450 }, (x) => x && ACTIONS.includes(x.action));
       U.history.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: r.reply || ('[' + r.action + ']') }] });
+      if (U.history.length > 24) U.history = U.history.slice(-24);
+      return r;
+    } catch (e) { guard(e); throw e; }
+  };
+
+
+  /* Ses kaydını doğrudan Gemini'ye verir: hem ne söylendiğini (heard) hem istenen işi tek çağrıda alır.
+     mode 'dictate': yalnızca yazıya dökme. names: rehberdeki isimler (virgüllü) — doğru yazım için ipucu. */
+  const HSCHEMA = Object.assign({}, SCHEMA, { properties: Object.assign({ heard: { type: 'STRING' } }, SCHEMA.properties), required: ['heard', 'action', 'reply'] });
+  const DSCHEMA = { type: 'OBJECT', properties: { heard: { type: 'STRING' } }, required: ['heard'] };
+  U.hear = async function (b64, names, mode) {
+    if (!U.key) throw new Error('anahtar yok');
+    const audio = { inlineData: { mimeType: 'audio/wav', data: b64 } };
+    const hint = names ? '\nKullanıcının rehberindeki isimler (kişi adı söylenirse bunlardan en yakınını yaz): ' + names : '';
+    if (mode === 'dictate') {
+      const contents = [{ role: 'user', parts: [audio, { text: 'Bu ses kaydını Türkçe yazıya dök. Yalnızca söylenen sözleri yaz, yorum katma. Sessiz ya da anlaşılmazsa heard boş olsun.' + hint }] }];
+      try { return await hedged(modelOrder(), contents, { sys: 'Sen bir konuşma yazıya dökme aracısın. Türkçe konuşmayı aynen, noktalama ile yaz.', schema: DSCHEMA, tokens: 200, temp: 0, timeout: 12000 }, (x) => x && typeof x.heard === 'string'); }
+      catch (e) { guard(e); throw e; }
+    }
+    const contents = U.history.slice(-8).concat([{ role: 'user', parts: [audio, { text: 'Yukarıdaki ses kaydı kullanıcının telefona verdiği sesli komut. Önce heard alanına söyleneni aynen yaz, sonra işi seç.' + hint }] }]);
+    try {
+      const r = await hedged(modelOrder(), contents, { sys: SYS + '\nGirdi bir ses kaydıdır; heard alanına söylenenin Türkçe yazılışını koy. Ses anlaşılmazsa heard boş, action chat, reply "Sizi anlayamadım, tekrar söyler misiniz?" olsun.', schema: HSCHEMA, tokens: 450, timeout: 12000 }, (x) => x && typeof x.heard === 'string' && ACTIONS.includes(x.action));
+      U.history.push({ role: 'user', parts: [{ text: r.heard || '(anlaşılmadı)' }] }, { role: 'model', parts: [{ text: r.reply || ('[' + r.action + ']') }] });
       if (U.history.length > 24) U.history = U.history.slice(-24);
       return r;
     } catch (e) { guard(e); throw e; }
@@ -124,7 +204,7 @@ Hedefe ulaşmak için SADECE sıradaki tek adımı seç:
 - tap: text = ekrandaki bir satırın yazısı (aynen kopyala). type: text = yazılacak metin (açık alana). search: text = arama kutusuna yazıp ara. scroll_down / scroll_up. back, home. wait: ekran yükleniyor. done: hedef tamamlandı, say = kullanıcıya kısa sonuç. fail: yapılamıyor, say = nedeni.
 Kurallar: Şifre, ödeme, para gönderme, hesap silme gibi işlemleri ASLA yapma; fail de. Mesaj Gönder düğmesine basmadan önce de dur: tap Gönder seç, sistem kullanıcıdan onay alır. say her zaman Türkçe, çok kısa, sade. Aynı adımı tekrar tekrar deneme; takılırsan fail.`;
   U.agentStep = async function (goal, steps, screen) {
-    if (!U.key) throw new Error('anahtar yok');
+    if (!U.key && !U.gkey) throw new Error('anahtar yok');
     const txt = 'Hedef: ' + goal + '\nYapılanlar: ' + (steps.length ? steps.join(' → ') : 'henüz yok') + '\nEkran:\n' + screen;
     try { return await hedged(modelOrder(), [{ role: 'user', parts: [{ text: txt }] }], { sys: ASYS, schema: ASCHEMA, tokens: 200, temp: 0.2, timeout: 9000 }, (x) => x && AOPS.includes(x.op)); }
     catch (e) { guard(e); throw e; }
@@ -137,19 +217,25 @@ Kurallar: Şifre, ödeme, para gönderme, hesap silme gibi işlemleri ASLA yapma
     scene: 'Önündeki sahneyi kısa anlat: en fazla 4 cümle. Önce kullanıcının yürüyüşü için önemli olanlar (engel, merdiven, kapı, insan, araç, zemin), sonra genel ortam. Yönleri "solunuzda, önünüzde, sağınızda" ile ver. reply alanına yaz.',
     money: 'Fotoğraftaki Türk lirası banknot ve madeni paraları say ve toplam tutarı söyle. Net göremiyorsan ya da emin değilsen bunu açıkça söyle; tahmin yürütme. Para yoksa "para göremiyorum" de. reply alanına yaz.',
     color: 'Merkeze en yakın nesnenin rengini ve ne olduğunu söyle (ör. "koyu mavi bir tişört"). Birden çok renk varsa kısaca say. reply alanına yaz.',
+    bus: 'Fotoğraftaki otobüs ya da tramvayın hat numarasını ve gideceği yeri (ön camdaki ya da yandaki yazıdan) söyle. Araç yoksa "araç göremiyorum" de. Hat numarasını net okuyamıyorsan tahmin etme. reply alanına yaz.',
+    traffic: 'Fotoğraftaki trafik ışığının ya da yaya ışığının rengini söyle (kırmızı, yeşil, sarı, görünmüyor). ASLA "güvenle geçebilirsiniz" deme. Yeşilse bile mutlaka "Yeşil görünüyor, yine de araç seslerini dinleyin" gibi uyar. Işık net görünmüyorsa bunu söyle. reply alanına yaz.',
+    product: 'Fotoğraftaki ürünün adını, markasını ve varsa son kullanma tarihini oku. Tarih net değilse tahmin etme, "net okuyamadım" de. Tıbbi tavsiye verme. reply alanına yaz.',
+    find: 'Kullanıcının aradığı şeyi (kullanıcı mesajında yazılı) fotoğrafta bul. Görüyorsan yönünü (solunuzda, önünüzde, sağınızda) ve yaklaşık uzaklığını adım cinsinden söyle. Görmüyorsan "göremiyorum, kamerayı yavaşça sağa ya da sola çevirin" de. reply alanına yaz.',
+    walk: 'Kullanıcı yürüyor ve her birkaç saniyede bir fotoğraf geliyor. Yalnızca yürüyüş için önemli olan (engel, merdiven, çukur, araç, kalabalık, kapı, yol ayrımı) şeyleri TEK kısa cümleyle söyle. Önemli bir şey yoksa reply boş bırak.',
     read: 'Fotoğraftaki yazıları (tabela, etiket, menü, ilaç kutusu, belge) oku. text = görünen yazının tamamı sırasıyla, lang = yazının dili (BCP-47: tr, en, de...). Yazı Türkçe değilse tr = Türkçe çevirisi, Türkçeyse tr = boş. Yazı yoksa text boş bırak, reply = "Yazı göremedim". İlaç kutusunda tıbbi tavsiye verme, yalnızca yazanı oku. reply = text alanının çok kısa özeti.'
   };
-  U.look = async function (kind, b64) {
+  U.look = async function (kind, b64, extra) {
     if (!U.key) throw new Error('anahtar yok');
     const k = VSYS[kind] ? kind : 'scene';
-    const contents = [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, { text: kind === 'read' ? 'Yazıyı oku.' : kind === 'money' ? 'Bu parayı say.' : kind === 'color' ? 'Bu ne renk?' : 'Önümde ne var?' }] }];
-    try { return await hedged(modelOrder(), contents, { sys: VSYS.base + '\n' + VSYS[k], schema: VSCHEMA, tokens: 700, timeout: 14000 }, (x) => x && typeof x.reply === 'string'); }
+    const contents = [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, { text: kind === 'read' ? 'Yazıyı oku.' : kind === 'money' ? 'Bu parayı say.' : kind === 'color' ? 'Bu ne renk?' : kind === 'find' ? ('Aradığım şey: ' + (extra || 'kapı')) : kind === 'bus' ? 'Hangi otobüs bu?' : kind === 'traffic' ? 'Işık ne renk?' : kind === 'product' ? 'Bu ne ürün?' : kind === 'walk' ? 'Yürüyorum, önemli bir şey var mı?' : 'Önümde ne var?' }] }];
+    try { return await hedged(modelOrder(), contents, { sys: VSYS.base + '\n' + VSYS[k], schema: VSCHEMA, tokens: kind === 'walk' ? 120 : 700, timeout: 14000 }, (x) => x && typeof x.reply === 'string'); }
     catch (e) { guard(e); throw e; }
   };
   /* Bağlantıyı önceden ısıt (ilk sorgu gecikmesini azaltır). */
   U.warm = function () {
-    if (!U.key || navigator.onLine === false) return;
-    try { fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': U.key } }).catch(() => {}); } catch (e) {}
+    if ((!U.key && !U.gkey) || navigator.onLine === false) return;
+    try { if (U.key) fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': U.key } }).catch(() => {}); } catch (e) {}
+    try { if (U.gkey) fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + U.gkey } }).catch(() => {}); } catch (e) {}
   };
   U.reset = function () { U.history = []; };
   root.UmayAI = U;

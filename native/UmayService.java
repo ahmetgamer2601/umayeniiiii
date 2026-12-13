@@ -585,7 +585,17 @@ public class UmayService extends LifecycleService {
         if (speakClips(one, urgent) || speakNow(text, urgent)) { if (urgent && vibrate) buzz(); }
     }
 
-    /* ---------- acil durum (sallama) ve pil uyarısı ---------- */
+    /* ---------- acil durum (sallama), düşme algılama, pil uyarısı, konum paylaşımı ---------- */
+    private boolean fallMode = false;
+    private volatile boolean fallOn = true;
+    private long fallPrefAt = 0;
+    private long ffStart = 0, ffEnd = 0, impactAt = 0;
+    private boolean freeFall = false;
+    private double stillDev = 0;
+    private Runnable shareRun;
+    private long shareUntil = 0;
+    private String shareNumber = "";
+
     private void startGuards() {
         try {
             sensM = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
@@ -594,12 +604,13 @@ public class UmayService extends LifecycleService {
                 shakeL = new SensorEventListener() {
                     @Override public void onSensorChanged(SensorEvent e) {
                         double g = Math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]);
-                        if (g < 30.0) return;                              // ~3g: yürüme/koşmadan belirgin şekilde güçlü sallama
                         long t = System.currentTimeMillis();
+                        fallStep(g, t);
+                        if (g < 30.0) return;                              // ~3g: yürüme/koşmadan belirgin şekilde güçlü sallama
                         if (t - shakeLast < 180) return;
                         shakeLast = t;
                         if (t - shakeFirst > 2200) { shakeFirst = t; shakeN = 0; }
-                        if (++shakeN >= 4) { shakeN = 0; shakeFirst = 0; startSosCountdown(); }
+                        if (++shakeN >= 4) { shakeN = 0; shakeFirst = 0; if (sosPending) cancelSos(true); else startSosCountdown("Acil durum mesajı sekiz saniye içinde gönderilecek. İptal etmek için bildirime dokunun.", 8000, false); }
                     }
                     @Override public void onAccuracyChanged(Sensor s, int a) { }
                 };
@@ -622,29 +633,54 @@ public class UmayService extends LifecycleService {
         } catch (Throwable e) { }
     }
 
+    /** Düşme: serbest düşüş (g az) -> sert çarpma -> hareketsizlik. Sonra 15 sn içinde yanıt yoksa acil mesaj. */
+    private void fallStep(double g, long t) {
+        if (t - fallPrefAt > 5000) { fallPrefAt = t; fallOn = getSharedPreferences("umay", Context.MODE_PRIVATE).getBoolean("fall", true); }
+        if (sosPending) return;
+        if (impactAt == 0 && !fallOn) return;
+        if (impactAt != 0) {                                               // çarpma sonrası hareketsizlik izleme
+            if (t - impactAt > 1500) stillDev = Math.max(stillDev, Math.abs(g - 9.81));
+            if (t - impactAt > 4500) {
+                boolean still = stillDev < 2.2;
+                impactAt = 0; freeFall = false;
+                if (still) startSosCountdown("Düşme algılandı. İyiyseniz telefonu sallayın ya da bildirime dokunun. On beş saniye sonra acil mesaj gönderilecek.", 15000, true);
+            }
+            return;
+        }
+        if (g < 3.0) {
+            if (ffStart == 0) ffStart = t;
+            if (t - ffStart >= 120) { freeFall = true; ffEnd = t; }
+        } else {
+            ffStart = 0;
+            if (freeFall && t - ffEnd < 1000 && g > 24.0) { impactAt = t; stillDev = 0; }
+            if (t - ffEnd > 1000) freeFall = false;
+        }
+    }
+
     private void speakInfo(String text) {
         say = text;
         List<String> one = new ArrayList<String>(); one.add(text);
         if (!speakClips(one, true)) speakNow(text, true);
     }
 
-    private void startSosCountdown() {
+    private void startSosCountdown(String prompt, long delayMs, boolean fall) {
         if (sosPending) return;
         if (UmaySos.contactNumber(this).isEmpty()) { speakInfo("Acil durum kişisi ayarlı değil. UMAY uygulamasından belirleyin."); return; }
         sosPending = true;
+        fallMode = fall;
         buzz();
-        speakInfo("Acil durum mesajı sekiz saniye içinde gönderilecek. İptal etmek için bildirime dokunun.");
+        speakInfo(prompt);
         try {
             Intent ci = new Intent(this, UmayService.class);
             ci.setAction("SOS_CANCEL");
             PendingIntent cp = PendingIntent.getService(this, 3, ci, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification n = new NotificationCompat.Builder(this, CH)
-                .setContentTitle("Acil durum mesajı gönderiliyor")
-                .setContentText("8 saniye içinde gidecek. İptal için dokunun.")
+                .setContentTitle(fall ? "Düşme algılandı" : "Acil durum mesajı gönderiliyor")
+                .setContentText((delayMs / 1000) + " saniye içinde gidecek. İyiyseniz dokunun.")
                 .setSmallIcon(getApplicationInfo().icon)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(cp)
-                .addAction(0, "İptal", cp)
+                .addAction(0, fall ? "İyiyim" : "İptal", cp)
                 .setAutoCancel(true)
                 .build();
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -653,10 +689,11 @@ public class UmayService extends LifecycleService {
         sosRun = new Runnable() {
             @Override public void run() {
                 sosPending = false;
+                final boolean wasFall = fallMode;
                 try { NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(NOTIF_ID + 1); } catch (Throwable e) { }
                 workExec.execute(new Runnable() {
                     @Override public void run() {
-                        final int code = UmaySos.send(UmayService.this);
+                        final int code = UmaySos.send(UmayService.this, wasFall ? "UMAY ACİL DURUM: Düşme algılandı ve yanıt alınamadı. Yardıma ihtiyacım olabilir." : "UMAY ACİL DURUM: Yardıma ihtiyacım var.");
                         mainH.post(new Runnable() {
                             @Override public void run() {
                                 if (code == 0) speakInfo("Acil durum mesajı gönderildi.");
@@ -667,7 +704,7 @@ public class UmayService extends LifecycleService {
                 });
             }
         };
-        mainH.postDelayed(sosRun, 8000);
+        mainH.postDelayed(sosRun, delayMs);
     }
 
     private void cancelSos(boolean speak) {
@@ -677,6 +714,34 @@ public class UmayService extends LifecycleService {
         try { NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(NOTIF_ID + 1); } catch (Throwable e) { }
         if (speak) speakInfo("Acil durum iptal edildi.");
     }
+
+    /** Konum paylaşımı. channel "wa": WhatsApp ile 10 dakikada bir (en çok minutes dakika). "sms": tek seferlik SMS (ücretli olduğu için tekrarlanmaz). */
+    void startShare(String number, int minutes, String channel) {
+        stopShare();
+        shareNumber = number;
+        if ("sms".equals(channel)) {
+            workExec.execute(new Runnable() { @Override public void run() { UmaySos.sendShare(UmayService.this, shareNumber); } });
+            return;
+        }
+        shareUntil = System.currentTimeMillis() + minutes * 60000L;
+        shareRun = new Runnable() {
+            @Override public void run() {
+                if (System.currentTimeMillis() > shareUntil || stopped) { stopShare(); return; }
+                workExec.execute(new Runnable() {
+                    @Override public void run() { UmayWa.send(UmayService.this, shareNumber, UmaySos.shareText(UmayService.this)); }
+                });
+                mainH.postDelayed(this, 10 * 60000L);
+            }
+        };
+        mainH.post(shareRun);
+    }
+
+    void stopShare() {
+        if (shareRun != null) mainH.removeCallbacks(shareRun);
+        shareRun = null; shareUntil = 0;
+    }
+
+    boolean sharing() { return shareRun != null && System.currentTimeMillis() < shareUntil; }
 
     /** Çalışırken ayar değişikliği (sesle "daha yavaş konuş" vb.). */
     void tune(float t, int rep, int fps, float r, boolean vib) {
@@ -724,6 +789,7 @@ public class UmayService extends LifecycleService {
         try { if (sensM != null && shakeL != null) sensM.unregisterListener(shakeL); } catch (Throwable e) { }
         try { if (batR != null) unregisterReceiver(batR); } catch (Throwable e) { }
         if (sosRun != null) mainH.removeCallbacks(sosRun);
+        stopShare();
         inst = null;
         try { if (provider != null) provider.unbindAll(); } catch (Exception e) { }
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }

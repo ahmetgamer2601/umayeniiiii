@@ -363,3 +363,75 @@ Sağınız ve solunuz boş.|d179a3a3d3.ogg
 Solunuz boş.|784408afb7.ogg
 Sağınız boş.|f0547afd1a.ogg
 Her yan kapalı, durun.|b6f9d63349.ogg
+Düşme algılandı. İyiyseniz telefonu sallayın ya da bildirime dokunun. On beş saniye sonra acil mesaj gönderilecek.|45b5e29127.ogg
+Sizi duyamadım. Tekrar söyler misiniz?|7e1903b636.ogg
+Rehberinize erişemedim ya da rehber boş. Rehber iznini kontrol edin.|f9985b0d59.ogg
+Tamam.|b777bb36b6.ogg
+Şunları yapabilirim: yeni mesajlarınızı okuyabilir, konumunuzu yakınınızla paylaşabilir, kameraya bakıp önünüzde ne olduğunu, parayı, rengi ya da yazıyı söyleyebilir, birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.|ed669df0c3.ogg
+Merhaba, size nasıl yardımcı olabilirim?|bc0bcf4852.ogg
+Rica ederim.|aea77b1a95.ogg
+Ben UMAY, görme engelliler için yön bulma asistanıyım.|b1690f4a84.ogg
+İyiyim, teşekkür ederim. Size nasıl yardımcı olabilirim?|497cb4580d.ogg
+Saat kaça kurayım?|491385632c.ogg
+Saati anlayamadım.|fb9dede5ea.ogg
+Uygulamayı bulamadım.|87a213bbad.ogg
+Kimi arayayım?|8ed7883656.ogg
+Tamam, vazgeçtim.|7382d31f56.ogg
+Kime mesaj göndereyim?|5c5554974c.ogg
+Mesajınız nedir?|792d6f65e0.ogg
+WhatsApp açılıyor.|7444e49002.ogg
+WhatsApp açıldı, mesaj yazıldı. Gönder tuşuna sizin basmanız gerekiyor. Kendim göndermem için erişilebilirlik izni verebilirsiniz; bunun için: ayarlardan UMAY Sesli Yönetim'i açın demeniz yeterli.|e912650fea.ogg
+Tamam, mesajı göndermedim.|6dda41a8d3.ogg
+Mesaj gönderildi.|84d5085fd9.ogg
+Uygulamayı açamadım.|bd1872d539.ogg
+Diğer uygulamaları yönetmem için UMAY Sesli Yönetim erişilebilirlik izni gerekiyor. Ayarları açayım mı?|60a0105d68.ogg
+Ayarlar açılıyor. Yüklü uygulamalar ya da erişilebilirlik listesinde UMAY Sesli Yönetim'i bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin. Bittikten sonra UMAY'a dönün.|8f0a58a4bd.ogg
+Ne yazayım?|f5fe897318.ogg
+Bu iş için internet ve yapay zeka gerekiyor.|fc38e28323.ogg
+Diğer uygulamaları kullanmam için UMAY Sesli Yönetim erişilebilirlik izni gerekiyor. Ayarları açayım mı?|1e4df09438.ogg
+Ayarlar açılıyor. UMAY Sesli Yönetim'i bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin. Sonra UMAY'a dönüp isteğinizi tekrar söyleyin.|624a6b8d26.ogg
+Tamam, başlıyorum.|4cc674430a.ogg
+Kameraya bakmam için internet gerekiyor.|e87356776e.ogg
+Kamera şu an kapalı. Önce Başlat düğmesine basın.|65d238db7d.ogg
+Görüntüyü yorumlayamadım. Tekrar dener misiniz?|f05b3c4726.ogg
+Konum paylaşımı için önce Başlat düğmesine basın.|5f5e6bf136.ogg
+Önce konumunuzun gideceği bir yakınınızı belirleyelim.|26a9fef760.ogg
+Konum paylaşımı başlatılamadı.|b02519b390.ogg
+Konum paylaşımı başladı. Durdurmak için paylaşımı durdur deyin.|56a7cf0e68.ogg
+Tamam, paylaşmadım.|ccb330d750.ogg
+Erişilebilirlik izni olmadığı için WhatsApp ile gönderemem. Yalnızca bir kez SMS gönderebilirim ve SMS ücretli olabilir. Bir kez göndereyim mi?|1b0fc7f2c8.ogg
+Konum gönderilemedi.|f6a8cbaf00.ogg
+Konumunuz SMS ile gönderiliyor.|e63ff15726.ogg
+Tamam, göndermedim.|ddf3df2df1.ogg
+Mesajlarınızı okumam için bildirim erişimi izni gerekiyor. Ayarları açayım mı?|ebb12a3a25.ogg
+Ayarlar açılıyor. UMAY'ı bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin. Sonra UMAY'a dönün.|df1782a8bd.ogg
+Yeni mesajınız yok.|af63fc1548.ogg
+Yürüyüş modu kapatıldı.|4cd0259cd0.ogg
+Yürüyüş modu zaten açık.|ba3c4aa02d.ogg
+Yürüyüş modu için önce Başlat düğmesine basın.|89841608fd.ogg
+Yürüyüş modu için internet gerekiyor.|d72bdf5c21.ogg
+Yürüyüş modu açık. Önemli bir şey görürsem kısaca söyleyeceğim. Kapatmak için yürüyüş modunu kapat deyin.|4a702f5888.ogg
+Konum izni gerekiyor.|17669f4a47.ogg
+Konumunuzu bulamadım. Telefonun konumu açık mı kontrol edin.|480f8912f1.ogg
+Konum izni gerekiyor. Lütfen izin verin.|8b5de51535.ogg
+Konumunuzu bulamadım. Telefonun konum özelliği açık mı kontrol edin.|2cc7cc459a.ogg
+Acil durum kişisi ayarlı değil. Şimdi belirleyelim.|b33a2452b9.ogg
+Acil durum mesajı gönderiliyor.|1f47f91bd5.ogg
+Mesaj gönderilemedi, SMS izni gerekiyor.|8fb3c3ec32.ogg
+Acil durumda kime haber verilsin?|2359d2d668.ogg
+Kaydettim. Telefonu üç dört kez güçlüce sallayarak ya da yardım çağır diyerek acil mesaj gönderebilirsiniz.|c18ae59528.ogg
+Tamam, kaydetmedim.|47da56da70.ogg
+Nereye gitmek istiyorsunuz?|a6aa01ba59.ogg
+Neyi çevireyim?|53e85afda0.ogg
+Çeviri için internet gerekiyor.|9ed39e2aac.ogg
+Çeviremedim.|586b6d5be7.ogg
+Bu komutu anlayamadım. Örneğin: Ahmet'i ara, anneme mesaj gönder, saat kaç.|e143cc3627.ogg
+Yürüyüş modu süresi doldu.|7316377316.ogg
+UMAY'a hoş geldiniz. Ben görme engelliler için yön bulma asistanıyım. Şimdi kısa bir tanıtım yapacağım. Dilediğiniz an iptal diyerek çıkabilirsiniz.|c154be448c.ogg
+Önce izinler gerekiyor: kamera, mikrofon, rehber, konum ve mesaj. Telefon sizden izin isteyecek. Her soruya İzin ver deyin ya da yanınızdaki birinden yardım isteyin.|a96dc3872b.ogg
+Bana şunları söyleyebilirsiniz: Ahmet'i ara. Anneme mesaj gönder. WhatsApp'tan mesaj at. Saat kaç. Alarm kur. Neredeyim. Yol tarifi. Ya da sohbet edebiliriz.|fd523c7653.ogg
+Acil durumda haber verilecek bir kişi belirlemek ister misiniz?|32cd9e00fe.ogg
+Diğer uygulamaları sesle yönetmem için erişilebilirlik izni vermek ister misiniz?|6d3eb76bbe.ogg
+Ayarlar açılıyor. UMAY Sesli Yönetim'i bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin.|2d3a05deba.ogg
+Tanıtım bitti. Başlat düğmesiyle çevre algılamayı açarsınız. Konuş düğmesiyle bana komut verirsiniz. Acil durumda telefonu güçlüce sallayın ya da yardım çağır deyin. İyi yolculuklar.|25bec9bcc0.ogg
+Gönderilemedi.|422aea27a5.ogg

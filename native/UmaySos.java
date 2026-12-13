@@ -86,11 +86,45 @@ class UmaySos {
     }
 
     /** 0: gönderildi, 1: kişi ayarlı değil, 2: gönderilemedi. Konum varsa mesaja eklenir. */
-    static int send(Context c) {
+    static int send(Context c) { return send(c, "UMAY ACİL DURUM: Yardıma ihtiyacım var."); }
+
+    static int batteryPct(Context c) {
+        try {
+            android.content.Intent b = c.registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            int lv = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1), sc = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+            return sc > 0 ? lv * 100 / sc : lv;
+        } catch (Throwable e) { return -1; }
+    }
+
+    /** Konum paylaşım metni (bağlantı, adres, pil). */
+    static String shareText(Context c) {
+        Location l = fresh(c, 6000);
+        String text = "UMAY konum paylaşımı:";
+        if (l != null) {
+            text += " https://maps.google.com/?q=" + String.format(Locale.US, "%.6f,%.6f", l.getLatitude(), l.getLongitude());
+            String ad = address(c, l);
+            if (!ad.isEmpty()) text += " (" + ad + ")";
+        } else text += " konum alınamadı.";
+        int pc = batteryPct(c);
+        if (pc >= 0) text += " Pil %" + pc + ".";
+        return text;
+    }
+
+    /** Konum paylaşımı SMS'i (belirli numaraya, tek seferlik). 0: gitti. */
+    static int sendShare(Context c, String num) {
+        String text = shareText(c);
+        try {
+            SmsManager sm = SmsManager.getDefault();
+            sm.sendMultipartTextMessage(num, null, sm.divideMessage(text), null, null);
+            return 0;
+        } catch (Throwable e) { return 2; }
+    }
+
+    static int send(Context c, String lead) {
         String num = contactNumber(c);
         if (num == null || num.isEmpty()) return 1;
         Location l = fresh(c, 6000);
-        String text = "UMAY ACİL DURUM: Yardıma ihtiyacım var.";
+        String text = lead;
         if (l != null) {
             text += " Konumum: https://maps.google.com/?q=" + String.format(Locale.US, "%.6f,%.6f", l.getLatitude(), l.getLongitude());
             String ad = address(c, l);

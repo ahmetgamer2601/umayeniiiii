@@ -21,6 +21,10 @@ if (!m.includes('<queries>')) add += `    <queries>
 `;
 if (add) m = m.replace('</manifest>', add + '</manifest>');
 if (!m.includes('.UmayService')) m = m.replace('</application>', '    <service android:name=".UmayService" android:exported="false" android:foregroundServiceType="camera|location" />\n    </application>');
+if (!m.includes('.UmayNotifService')) m = m.replace('</application>', `    <service android:name=".UmayNotifService" android:exported="true" android:label="@string/umay_access_label" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+    </application>`);
 if (!m.includes('.UmayAccessService')) m = m.replace('</application>', `    <service android:name=".UmayAccessService" android:exported="true" android:label="@string/umay_access_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/umay_accessibility" />
@@ -34,7 +38,7 @@ const dir = 'android/app/src/main/java/com/umay/gozluk';
 if (!existsSync(dir)) throw new Error('Java klasörü yok: ' + dir + ' (appId com.umay.gozluk olmalı)');
 copyFileSync('native/UmayNativePlugin.java', dir + '/UmayNativePlugin.java');
 copyFileSync('native/MainActivity.java', dir + '/MainActivity.java');
-for (const f of ['UmayAccessService', 'UmayDepth', 'UmaySos', 'UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
+for (const f of ['UmayAccessService', 'UmayDepth', 'UmaySos', 'UmayWa', 'UmayNotifService', 'UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
 console.log('Yerel eklenti kopyalandı');
 
 // Gradle: ONNX Runtime, CameraX, servis yaşam döngüsü; ONNX Runtime en az Android 7 (API 24) ister

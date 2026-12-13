@@ -411,8 +411,70 @@ public class UmayNativePlugin extends Plugin {
     private int xseq = 0;
     private final Map<String, PluginCall> xpending = new ConcurrentHashMap<String, PluginCall>();
 
+    private java.util.HashMap<String, String> clipIdx = null;
+    private android.media.MediaPlayer mp = null;
+
+    private void loadClipIdx() {
+        if (clipIdx != null) return;
+        clipIdx = new java.util.HashMap<String, String>();
+        try {
+            java.io.InputStream in = getContext().getAssets().open("public/voices/index.txt");
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[4096]; int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            in.close();
+            for (String ln : bo.toString("UTF-8").split("\n")) {
+                int k = ln.lastIndexOf('|');
+                if (k > 0) clipIdx.put(ln.substring(0, k), ln.substring(k + 1).trim());
+            }
+        } catch (Exception e) { }
+    }
+
+    /** Önceden üretilmiş doğal ses kaydı varsa çalar (anında), yoksa false. */
+    private boolean playClip(final PluginCall call, String text) {
+        try {
+            loadClipIdx();
+            String name = clipIdx.get(text);
+            if (name == null) return false;
+            java.io.File f = new java.io.File(getContext().getCacheDir(), "v_" + name);
+            if (!f.exists()) {
+                java.io.InputStream in = getContext().getAssets().open("public/voices/" + name);
+                java.io.FileOutputStream o = new java.io.FileOutputStream(f);
+                byte[] b = new byte[8192]; int n;
+                while ((n = in.read(b)) > 0) o.write(b, 0, n);
+                o.close(); in.close();
+            }
+            stopSpeakNow();
+            final android.media.MediaPlayer m = new android.media.MediaPlayer();
+            mp = m;
+            m.setDataSource(f.getPath());
+            m.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
+                @Override public void onCompletion(android.media.MediaPlayer x) { try { x.release(); } catch (Exception e) { } if (mp == x) mp = null; call.resolve(); }
+            });
+            m.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
+                @Override public boolean onError(android.media.MediaPlayer x, int w, int e) { try { x.release(); } catch (Exception ex) { } if (mp == x) mp = null; call.resolve(); return true; }
+            });
+            m.prepare();
+            m.start();
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    private void stopSpeakNow() {
+        try { if (mp != null) { mp.stop(); mp.release(); } } catch (Exception e) { }
+        mp = null;
+        try { if (xtts != null) xtts.stop(); } catch (Exception e) { }
+    }
+
+    @PluginMethod
+    public void stopSpeak(PluginCall call) { stopSpeakNow(); call.resolve(); }
+
     @PluginMethod
     public void speak(final PluginCall call) {
+        String tx0 = call.getString("text", "");
+        String lg0 = call.getString("lang", "tr");
+        if (tx0 != null && !tx0.isEmpty() && lg0.toLowerCase().startsWith("tr") && playClip(call, tx0)) return;
+        if (Boolean.TRUE.equals(call.getBoolean("clipOnly", false))) { call.reject("klip yok"); return; }
         if (xtts == null) {
             xtts = new TextToSpeech(getContext().getApplicationContext(), new TextToSpeech.OnInitListener() {
                 @Override
@@ -444,6 +506,7 @@ public class UmayNativePlugin extends Plugin {
         String text = call.getString("text", "");
         String lang = call.getString("lang", "tr");
         if (text == null || text.isEmpty()) { call.resolve(); return; }
+        try { xtts.setSpeechRate((float) call.getDouble("rate", 1.0).doubleValue()); } catch (Exception e) { }
         int r = xtts.setLanguage(Locale.forLanguageTag(lang));
         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
             call.reject("Bu dilde Android sesi yok: " + lang);
@@ -544,28 +607,14 @@ public class UmayNativePlugin extends Plugin {
     /** WhatsApp: sohbeti açar, mesajı yazar ve Gönder'e basar (onay JS tarafında alınmıştır). */
     @PluginMethod
     public void whatsappSend(final PluginCall call) {
-        final String num = call.getString("number", "").replaceAll("[^0-9+]", "").replace("+", "");
+        final String num = call.getString("number", "");
         final String text = call.getString("text", "");
-        if (num.isEmpty()) { call.reject("Numara yok"); return; }
+        if (num.replaceAll("[^0-9]", "").isEmpty()) { call.reject("Numara yok"); return; }
         if (UmayAccessService.inst == null) { call.reject("Erişilebilirlik kapalı"); return; }
-        String pkg = null;
-        String[] pk = { "com.whatsapp", "com.whatsapp.w4b" };
-        for (String p : pk) { try { getContext().getPackageManager().getPackageInfo(p, 0); pkg = p; break; } catch (Exception e) { } }
-        if (pkg == null) { call.reject("WhatsApp yüklü değil"); return; }
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + num + "?text=" + Uri.encode(text)));
-            i.setPackage(pkg);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(i);
-        } catch (Exception e) { call.reject("WhatsApp açılamadı"); return; }
+        if (UmayWa.pkg(getContext()) == null) { call.reject("WhatsApp yüklü değil"); return; }
         new Thread(new Runnable() {
             @Override public void run() {
-                boolean ok = false;
-                for (int k = 0; k < 12 && !ok; k++) {
-                    try { Thread.sleep(k == 0 ? 2500 : 700); } catch (InterruptedException e) { }
-                    UmayAccessService s = UmayAccessService.inst;
-                    if (s != null) ok = s.pressSend();
-                }
+                boolean ok = UmayWa.send(getContext(), num, text);
                 JSObject r = new JSObject(); r.put("sent", ok);
                 call.resolve(r);
             }
@@ -719,5 +768,127 @@ public class UmayNativePlugin extends Plugin {
     public void setPref(PluginCall call) {
         getContext().getSharedPreferences("umay", Context.MODE_PRIVATE).edit().putBoolean(call.getString("key", "x"), Boolean.TRUE.equals(call.getBoolean("value", false))).apply();
         call.resolve();
+    }
+
+    /* ---------- konum paylaşımı, bildirim okuma ---------- */
+    @PluginMethod
+    public void shareStart(PluginCall call) {
+        UmayService sv = UmayService.inst;
+        if (sv == null || !UmayService.running) { call.reject("Servis kapalı"); return; }
+        sv.startShare(call.getString("number", ""), call.getInt("minutes", 60), call.getString("channel", "wa"));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void shareStop(PluginCall call) {
+        UmayService sv = UmayService.inst;
+        boolean was = sv != null && sv.sharing();
+        if (sv != null) sv.stopShare();
+        JSObject r = new JSObject(); r.put("was", was); call.resolve(r);
+    }
+
+    @PluginMethod
+    public void notifAccess(PluginCall call) {
+        boolean on = false;
+        try { on = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(getContext()).contains(getContext().getPackageName()); } catch (Exception e) { }
+        JSObject r = new JSObject(); r.put("enabled", on); call.resolve(r);
+    }
+
+    @PluginMethod
+    public void openNotifSettings(PluginCall call) {
+        try {
+            Intent i = new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) { call.reject("Ayarlar açılamadı"); }
+    }
+
+    @PluginMethod
+    public void notifs(PluginCall call) {
+        JSArray arr = new JSArray();
+        synchronized (UmayNotifService.LAST) {
+            for (UmayNotifService.Item i : UmayNotifService.LAST) {
+                JSObject o = new JSObject();
+                o.put("pkg", i.pkg); o.put("title", i.title); o.put("text", i.text); o.put("at", i.at);
+                arr.put(o);
+            }
+        }
+        JSObject r = new JSObject(); r.put("list", arr); call.resolve(r);
+    }
+
+    /* ---------- ham ses kaydı (Gemini'ye gönderilmek üzere): konuşma bitince kendiliğinden durur ---------- */
+    @PluginMethod
+    public void recordUtterance(PluginCall call) {
+        if (need(call, "mic", "recCb")) return;
+        doRecord(call);
+    }
+
+    @PermissionCallback
+    private void recCb(PluginCall call) {
+        if (getPermissionState("mic") == PermissionState.GRANTED) doRecord(call);
+        else call.reject("Mikrofon izni verilmedi");
+    }
+
+    private void doRecord(final PluginCall call) {
+        final int maxMs = call.getInt("maxMs", 12000), startMs = call.getInt("startTimeoutMs", 6000), silMs = call.getInt("silenceMs", 900);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final int sr = 16000;
+                android.media.AudioRecord ar = null;
+                try {
+                    int min = android.media.AudioRecord.getMinBufferSize(sr, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                    ar = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, sr, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, sr / 2) * 2);
+                    if (ar.getState() != android.media.AudioRecord.STATE_INITIALIZED) { call.reject("Mikrofon açılamadı"); return; }
+                    java.io.ByteArrayOutputStream pcm = new java.io.ByteArrayOutputStream();
+                    short[] buf = new short[1600];                        // 100 ms
+                    long t0 = System.currentTimeMillis(), lastVoice = 0;
+                    boolean speech = false; int voiced = 0, chunks = 0, startByte = 0;
+                    double floor = -1;
+                    ar.startRecording();
+                    while (true) {
+                        int n = ar.read(buf, 0, buf.length);
+                        if (n <= 0) break;
+                        double sum = 0;
+                        for (int i = 0; i < n; i++) sum += (double) buf[i] * buf[i];
+                        double rms = Math.sqrt(sum / n);
+                        long now = System.currentTimeMillis();
+                        byte[] bb = new byte[n * 2];
+                        for (int i = 0; i < n; i++) { bb[2 * i] = (byte) (buf[i] & 0xff); bb[2 * i + 1] = (byte) ((buf[i] >> 8) & 0xff); }
+                        pcm.write(bb, 0, bb.length);
+                        chunks++;
+                        if (chunks <= 3) floor = floor < 0 ? rms : Math.min(floor, rms);
+                        double thr = Math.max(floor * 3.0, 450);
+                        if (chunks > 3 && rms > thr) {
+                            voiced++;
+                            lastVoice = now;
+                            if (!speech && voiced >= 2) { speech = true; startByte = Math.max(0, pcm.size() - 6 * 3200); }
+                        } else if (rms <= thr) voiced = 0;
+                        if (speech && now - lastVoice > silMs) break;
+                        if (!speech && now - t0 > startMs) break;
+                        if (now - t0 > maxMs) break;
+                    }
+                    ar.stop();
+                    JSObject r = new JSObject();
+                    r.put("speech", speech);
+                    if (speech) {
+                        byte[] all = pcm.toByteArray();
+                        int len = all.length - startByte;
+                        java.io.ByteArrayOutputStream wav = new java.io.ByteArrayOutputStream();
+                        java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                        h.put("RIFF".getBytes()).putInt(36 + len).put("WAVE".getBytes()).put("fmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1).putInt(sr).putInt(sr * 2).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(len);
+                        wav.write(h.array(), 0, 44);
+                        wav.write(all, startByte, len);
+                        r.put("b64", android.util.Base64.encodeToString(wav.toByteArray(), android.util.Base64.NO_WRAP));
+                        r.put("ms", len / 32);
+                    }
+                    call.resolve(r);
+                } catch (Throwable e) {
+                    call.reject("Ses kaydı hatası: " + e.getMessage());
+                } finally {
+                    try { if (ar != null) ar.release(); } catch (Throwable e) { }
+                }
+            }
+        }).start();
     }
 }

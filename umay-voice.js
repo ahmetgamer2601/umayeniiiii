@@ -69,7 +69,7 @@
     const u = cur, buf = c.createBuffer(1, audio.length, SR);
     buf.copyToChannel(audio, 0);
     const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
-    if (!u.started) { nextTime = c.currentTime + 0.01; u.started = true; }
+    if (!u.started) { nextTime = c.currentTime + 0.01; u.started = true; V.lastFirstMs = Math.round(performance.now() - (u.t0 || performance.now())); }
     const at = Math.max(nextTime, c.currentTime + 0.005);
     src.start(at); nextTime = at + buf.duration;
     u.scheduled++; sources.push(src);
@@ -98,7 +98,8 @@
     const u = cur = { id: nextId++, onend, chunks: [], done: false, started: false, scheduled: 0, ended: 0, key: text, fromCache: false };
     const hit = cache.get(text);
     if (hit) { cache.delete(text); cache.set(text, hit); u.fromCache = true; hit.forEach(schedule); u.done = true; checkEnd(u); return true; }
-    worker.postMessage({ type: 'synth', id: u.id, text, seed: 0 });
+    u.t0 = performance.now();
+    worker.postMessage({ type: 'synth', id: u.id, text, seed: 0, steps: V.steps });
     return true;
   };
   /* Çalanı kes (onend çağrılmaz; çağıran durumu kendisi sıfırlar). */
@@ -109,5 +110,7 @@
   V.speaking = function () { return !!cur; };
   V.cacheSize = function () { return cache.size; };
 
+  V.steps = 4; try { const st = parseInt(localStorage.getItem('umay.steps') || '4', 10); if (st >= 2 && st <= 8) V.steps = st; } catch (e) {}
+  V.lastFirstMs = 0;
   window.UmayVoice = V;
 })();
