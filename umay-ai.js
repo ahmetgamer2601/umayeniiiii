@@ -72,7 +72,7 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
 
   /* Bir model için denemeler: önce şemalı+düşünmesiz (hızlı), 400 gelirse sadeleştir. */
   /* Groq (OpenAI uyumlu, çok hızlı): yalnızca metin. Şemayı JSON alan listesi olarak istemde anlatırız. */
-  const GROQ_MODELS = ['groq:openai/gpt-oss-20b', 'groq:llama-3.3-70b-versatile'];
+  const GROQ_MODELS = ['groq:openai/gpt-oss-20b', 'groq:openai/gpt-oss-120b'];
   function schemaHint(sc) {
     if (!sc || !sc.properties) return '';
     return '\nCevabı SADECE tek bir JSON nesnesi olarak ver. Alanlar: ' + Object.keys(sc.properties).map((k) => { const p = sc.properties[k]; return k + (p.enum ? ' (' + p.enum.join(' | ') + ')' : ''); }).join(', ') + '. Gerekli: ' + (sc.required || []).join(', ') + '.';
