@@ -28,3 +28,4 @@ Büyük düğme: boştayken dinler, UMAY konuşurken susturur, dinlerken vazgeç
 - `npm test` komut anlama testleri ve eksik ses kontrolü
 - `npm run sesler` hazır bir cümle değişince doğal sesini yeniden üretir (ffmpeg ve playwright gerekir)
 - `node test/ui.test.cjs` arayüzü sahte telefonla dener
+- `bash test/java/tts.sh <onnxruntime-1.16.3.jar>` yerel ses motorunu tarayıcı motoruyla karşılaştırır ve süresini ölçer

@@ -76,13 +76,14 @@
   function isSpeaking() { if (speaking && performance.now() > speakUntil) { speaking = false; speakingUrgent = false; } return speaking; }
   function speak(text, urgent, onend) {
     if (!S.speakOn) return false;
-    const fin = () => { if (onend) { const f = onend; onend = null; try { f(); } catch (e) {} } };
+    const fin = (err) => { if (onend) { const f = onend; onend = null; try { f(err); } catch (e) {} } };
     // 1) Doğal ses (Antalia, çevrimdışı) hazırsa onu kullan; değilse ya da hata verirse telefonun sesine düş.
     const V = window.UmayVoice;
     if (V && S.natural && V.can(text)) {
       if (speaking && 'speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
       speaking = true; speakingUrgent = !!urgent; speakUntil = performance.now() + 20000;   // güvenlik süresi; asıl bitiş onend ile
-      const ok = V.speak(text, () => { speaking = false; speakingUrgent = false; speakUntil = 0; if (speaker) speaker.touch(performance.now()); fin(); });
+      V.rate = S.rate;
+      const ok = V.speak(text, (err) => { speaking = false; speakingUrgent = false; speakUntil = 0; if (speaker) speaker.touch(performance.now()); fin(err); });
       if (ok) return true;
       speaking = false; speakingUrgent = false; speakUntil = 0;
     }

@@ -22,12 +22,30 @@ for (const [s, t] of [['navigasyonu kapat', 'navstop'], ['ne kadar kaldı', 'nav
   ['nasılsın', 'how'], ['bana bir şaka yap', 'small'], ['beni duyuyor musun', 'small'], ['whatsappı aç', 'open'], ["youtube'da tarkan aç ara", 'search'], ['mesajlarımı oku', 'notifs'], ['burayı ev olarak kaydet', 'saveplace'], ['tuvalet nerede', 'look'], ['kapıyı bul', 'look'],
   ['nerdeyim', 'where'], ['etrafımda ne var', 'look'], ['etrafi anlat', 'look'], ['Türkiye’nin başkenti neresi', 'unknown'], ['bana hayat hakkında bir şey anlat', 'unknown'], ['konumumu paylaş', 'share'], ['alarm kur', 'alarm'], ['iptal', 'cancel'], ['acil durum mesajı gönder', 'sos'],
   ['yürüyüş modunu aç', 'walk'], ['bugün günlerden ne', 'date'], ['neredeyın', 'where'], ['batarye kaç', 'battery']]) chk(s, { type: t });
-chk("Ahmet'i ara", { type: 'call', name: 'ahmeti' });
+chk("Ahmet'i ara", { type: 'call', name: 'ahmet' });
 chk('anneme mesaj gönder neredeyim diye merak etme', { type: 'sms', name: 'anneme', text: 'neredeyim diye merak etme' });
 chk("Ahmet'e WhatsApp'tan mesaj at eve gidiyorum", { type: 'sms', wa: true, text: 'eve gidiyorum' });
 chk(['teyzem odunu aç', 'tehdit modunu aç'], { type: 'threat', on: true });
 chk('10 dakika sonra alarm kur', { type: 'alarm', rel: 10 });
+// mesaj: [cümle, isim, metin, whatsapp mı]
+for (const [q, name, text, wa] of [
+  ["Ahmet Eren'e WhatsApp'tan şu mesajı gönderir misin", 'ahmet eren', '', true], ['ahmet erene whatsapptan su mesajı gönderir mısın', 'ahmet erene', '', true], ["Ahmet'e WhatsApp'tan mesaj gönderirmisin", 'ahmet', '', true],
+  ["Ahmet Eren'e WhatsApp'tan şu mesajı gönderir misin yarın geliyorum", 'ahmet eren', 'yarın geliyorum', true], ["Umay Ahmet'e mesaj atabilir misin lütfen", 'ahmet', '', false], ["Ahmet'e mesaj atar mısın geç kalacağım", 'ahmet', 'geç kalacağım', false],
+  ["Ahmet'e geliyorum diye mesaj at", 'ahmet', 'geliyorum', false], ['anneme geç kalacağım diye mesaj atar mısın', 'anneme', 'geç kalacağım', false], ["Ahmet Eren'e WhatsApp'tan yoldayım yaz", 'ahmet eren', 'yoldayım', true], ["Ahmet'e WhatsApp'tan yazar mısın toplantıdayım", 'ahmet', 'toplantıdayım', true],
+  ["Ahmet'e yoldayım yazar mısın", 'ahmet', 'yoldayım', false], ['anneme eve geldim diye yaz', 'anneme', 'eve geldim', false], ["Ahmet'e mesaj göndermeni istiyorum", 'ahmet', '', false], ["Ahmet'e mesaj göndermek istiyorum", 'ahmet', '', false], ["mesaj gönder Ahmet'e geliyorum", 'ahmet', 'geliyorum', false],
+  ["Ahmet'e mesaj at beni arar mısın", 'ahmet', 'beni arar mısın', false], ["Ahmet'e mesaj at bir su alır mısın", 'ahmet', 'bir su alır mısın', false], ["Ahmet'e şunu yaz: yarın toplantı var mesajı gönder", 'ahmet', null, false], ['mesaj gönder', '', '', false], ['mesaj gönderir misin', '', '', false], ['WhatsApp mesajı gönder', '', '', true],
+  ["Ahmet'e mesaj at de ki yarın gelmiyorum", 'ahmet', 'yarın gelmiyorum', false], ['Ayşe Teyzeye mesaj gönder nasılsın', 'ayse teyzeye', 'nasılsın', false], ["whatsapptan Ahmet Eren'e mesaj at tamam mı", 'ahmet eren', '', true], ["Ahmet'e WhatsApp üzerinden mesaj yolla neredesin", 'ahmet', 'neredesin', true], ["Ahmet'e mesaj at tamam geliyorum", 'ahmet', 'tamam geliyorum', false]
+]) chk(q, Object.assign({ type: 'sms', name, wa }, text === null ? {} : { text }));
+// kibar istekler yalın emirle aynı
+for (const [q, w] of [["Ahmet Eren'i arar mısın", { type: 'call', name: 'ahmet eren' }], ["Ahmet'i WhatsApp'tan ara", { type: 'call', name: 'ahmet' }], ['anneme telefon eder misin', { type: 'unknown' }], ['anneme telefon et', { type: 'call', name: 'anneme' }], ['Ahmeti ararmısın', { type: 'call' }], ['annemi aramanı istiyorum', { type: 'call', name: 'annemi' }],
+  ["WhatsApp'ı açar mısın", { type: 'open' }], ['YouTube açarmısın', { type: 'open', name: 'youtube' }], ['sesi açar mısın', { type: 'volume', dir: 1 }], ['sesi kısar mısın', { type: 'volume', dir: -1 }], ['saati söyler misin', { type: 'time' }], ['şunu bana okur musun ne yazıyor', { type: 'look' }], ['beni eczaneye götürür müsün', { type: 'goto', name: 'eczane' }],
+  ['beni eczaneye götürebilir misin', { type: 'goto', name: 'eczane' }], ['tehdit modunu açabilir misin', { type: 'threat', on: true }], ['tehdit modunu kapatır mısın', { type: 'threat', on: false }], ['10 dakika sonraya alarm kurar mısın', { type: 'alarm', rel: 10 }], ['mesajlarımı okur musun', { type: 'notifs' }], ['Ahmet mesaj attı mı', {}], ['yardım eder misin', { type: 'help' }], ['yaz merhaba', { type: 'ui' }], ["Ahmet'e konumumu gönder", { type: 'sms', name: 'ahmet', loc: true }], ["Ahmet Eren'e WhatsApp'tan konumumu atar mısın", { type: 'sms', name: 'ahmet eren', loc: true, wa: true }], ['konumumu gönder', { type: 'share' }], ['konumumu söyle', { type: 'where' }]]) chk(q, w);
 const eq = (a, b) => { if (a !== b) { bad++; console.log('HATA', a, '≠', b); } };
 eq(U.distWords(253), 'iki yüz elli metre'); eq(U.distWords(2480), 'iki buçuk kilometre'); eq(U.numWord(1985), 'bin dokuz yüz seksen beş'); eq(U.category('eczane').tag, 'amenity=pharmacy'); eq(U.category('Ankara Şehir Hastanesi'), null);
 eq(U.instant('tehdit modunu aç'), true); eq(U.instant('tehdit'), false); eq(U.instant('ahmeti ara'), false);
+const C = ['Ahmet', 'Ahmet Eren', 'Ahmet Yılmaz', 'Ayşe Teyze', 'Annem', 'Fatma'].map((name) => ({ name })), pb = (q, l) => U.pickBest(q, l || C);
+eq(pb('ahmet erene').best.name, 'Ahmet Eren'); eq(pb('ahmet').best.name, 'Ahmet'); eq(!!pb('ahmet eren').partial, false); eq(pb('ahmet eren', [{ name: 'Ahmet' }]).partial, true); eq(!!pb('ahmet abiye', [{ name: 'Ahmet' }]).partial, false); eq(pb('hüseyin').best, undefined);
+eq(U.nameLen(['Fatmaya', 'yarın', 'geliyorum'], C), 1); eq(U.nameLen(['Ayşe', 'Teyzeye', 'geç', 'kaldım'], C), 2); eq(U.nameLen(['Ahmet', "Eren'e", 'yoldayım'], C), 2);
+eq(U.cleanText('mısın?'), ''); eq(U.cleanText('misin lütfen'), ''); eq(U.cleanText('ben de geliyorum'), 'ben de geliyorum');
+eq(U.yesNo('gönderme'), false); eq(U.yesNo('evet gönder'), true); eq(U.yesNo('tabii ki'), true); eq(U.yesNo('yanlış kişi'), false); eq(U.yesNo('geliyorum'), null);
 console.log(bad ? bad + ' hata' : 'NLU: hepsi tamam'); process.exit(bad ? 1 : 0);

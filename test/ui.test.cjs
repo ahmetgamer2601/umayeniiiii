@@ -18,19 +18,21 @@ function phone(frame) {
   const api = {
     addListener: (e, f) => { P.lis[e] = f; }, setMuted: async ({ muted }) => { if (P.muted !== muted) log.push([T(), 'mute', muted]); P.muted = muted; },
     speak: async ({ text, clipOnly }) => { await ready; const c = clips.has(text); if (clipOnly && !c) throw new Error('klip yok'); log.push([T(), c ? 'klip' : 'telefon sesi', text, P.muted]); await new Promise((r) => { cur = r; setTimeout(r, P.fast || Math.min(500, 100 + text.length * 4)); }); },
-    stopSpeak: async () => { if (cur) cur(); }, endListen: async () => { P.ended = true; if (lis) lis(); }, stopListen: async () => { log.push([T(), 'dinleme iptal']); P.cancel = true; if (lis) lis(); },
+    stopSpeak: async () => { if (cur) cur(); },
+    voiceLoad: async () => { if (P.noVoice) throw new Error('yok'); log.push([T(), 'yerel motor']); },
+    voiceSay: async ({ chunks, rate }) => { log.push([T(), 'yerel ses', chunks.join(' '), P.muted, rate]); await new Promise((r) => { cur = r; setTimeout(r, 120); }); return { first: 40 }; }, endListen: async () => { P.ended = true; if (lis) lis(); }, stopListen: async () => { log.push([T(), 'dinleme iptal']); P.cancel = true; if (lis) lis(); },
     listen: async () => { const s = P.script.shift(); log.push([T(), 'dinle', s || '(sessiz)']); if (!s) { await new Promise((r) => { lis = r; setTimeout(r, P.hold || 60); }); return { text: '', alternatives: [] }; }
       const a = [].concat(s); P.lis.level && P.lis.level({ v: 0.7 }); P.lis.heard && P.lis.heard({ text: a[0] }); await new Promise((r) => { lis = r; setTimeout(r, 1200); }); log.push([T(), 'duyuldu']); return { text: a[0], alternatives: a }; },
     startService: async () => { setTimeout(() => { P.running = true; }, 150); }, stopService: async () => { P.running = false; },
     serviceStatus: async () => ({ running: P.running, alerts: P.alerts, say: P.say || '', err: '', info: 'çalışıyor', ms: 60, fps: 9.8, nav: P.nav || undefined }),
     frame: async ({ seq }) => ({ seq: 1, b64: seq === 1 ? undefined : frame, boxes: JSON.stringify([{ x: 0.36, y: 0.3, w: 0.3, h: 0.55, n: 'insan', s: 91, near: true }, { x: 0.02, y: 0.45, w: 0.26, h: 0.22, n: 'araba', s: 84, near: false }]) }),
     setAlerts: async ({ on }) => { log.push([T(), 'tehdit', on]); P.alerts = on; }, snapshot: async () => ({ b64: frame }),
-    contacts: async () => ({ list: [{ name: 'Ahmet Yılmaz', number: '05321112233' }, { name: 'Annem', number: '05321112244' }] }),
+    contacts: async () => ({ list: [{ name: 'Ahmet Yılmaz', number: '05321112233' }, { name: 'Annem', number: '05321112244' }, { name: 'Ahmet Eren', number: '05321112255' }, { name: 'Mehmet Kaya', number: '05321112266' }] }),
     call: async ({ number }) => { log.push([T(), 'ara', number]); }, sms: async (o) => { log.push([T(), 'sms', o.text]); }, battery: async () => ({ percent: 80 }),
     navFind: async (o) => { log.push([T(), 'yer', o.q, o.tag]); await wait(900); return { found: true, list: [{ name: 'Şifa Eczanesi', addr: 'Atatürk Bulvarı', lat: 39.92, lon: 32.85, dist: 260 }, { name: 'Merkez Eczanesi', addr: '', lat: 39.93, lon: 32.85, dist: 480 }] }; },
     navStart: async (o) => { log.push([T(), 'rota', o.name]); await wait(400); P.nav = { name: o.name, remain: 480, toNext: 120, total: 480, eta: 436, mod: 'right', action: 'sağa dönün', street: 'Ziya Gökalp Caddesi', acc: 5, fixAge: 300 }; return { total: 480, seconds: 436, turns: 3, street: 'Atatürk Bulvarı' }; },
     navStop: async () => { const was = !!P.nav; P.nav = null; return { was }; }, navSummary: async () => ({ on: !!P.nav, texts: ['Hedefe dört yüz elli metre kaldı.', 'Yüz yirmi metre düz yürüyün.', 'Ardından sağa dönün.'] }),
-    getSos: async () => ({ name: 'Annem', number: '1' }), requestAll: async () => { log.push([T(), 'izinler']); }, takeLaunchTalk: async () => ({ talk: false }), sosNow: async () => { log.push([T(), 'SOS']); return { code: 0, name: 'Annem' }; }
+    getSos: async () => ({ name: 'Annem', number: '1' }), requestAll: async () => { log.push([T(), 'izinler']); }, takeLaunchTalk: async () => ({ talk: false }), location: async () => ({ found: true, lat: 39.9, lng: 32.8, address: '' }), accessStatus: async () => ({ enabled: true }), hideApp: async () => {}, whatsappSend: async (o) => { log.push([T(), 'whatsapp', o.text, o.number]); return { sent: true }; }, sosNow: async () => { log.push([T(), 'SOS']); return { code: 0, name: 'Annem' }; }
   };
   window.addEventListener('DOMContentLoaded', () => { const f = window.UmayApp.say; window.UmayApp.say = (t, cb) => { log.push([T(), 'antalia', t, P.muted]); return f(t, cb); }; });
   window.Capacitor = { isNativePlatform: () => true, Plugins: { UmayNative: api } };
@@ -64,7 +66,14 @@ let bad = 0; const ok = (b, m, x) => { console.log((b ? '  tamam  ' : '  HATA   
     ok(at(l, 'duyuldu') - at(l, 'dinle') < 800, 'kesin komutta sessizlik beklenmez (' + (at(l, 'duyuldu') - at(l, 'dinle')) + ' ms)'); ok(l[0][1] === 'mute' && l[0][2] === true && l[l.length - 1][1] === 'mute' && !l[l.length - 1][2], 'konuşma boyunca uyarılar susar, sonra açılır', l);
     await p.waitForFunction(() => document.body.classList.contains('threat')); await p.evaluate(() => { PH.say = 'Dikkat, önünüzde yakın insan'; }); await p.waitForTimeout(800); await shot(p, '2-tehdit');
     l = await talk(p, ['tahdit modunu kapat']); ok(has(l, 'tehdit', /false/), 'tehdit modu kapanır', l);
-    l = await talk(p, ["Ahmet'i ara", 'evet']); ok(has(l, 'ara', /0532/) && !has(l, 'yapay zeka'), 'arama yapay zekasız çalışır', l);
+    l = await talk(p, ["Ahmet Yılmaz'ı arar mısın", 'evet']); ok(has(l, 'ara', /0532/) && !has(l, 'yapay zeka'), 'arama yapay zekasız çalışır', l);
+    l = await talk(p, ["Ahmet Eren'e WhatsApp'tan şu mesajı gönderir misin", 'yarın geliyorum', 'evet']); const wa = l.find((x) => x[1] === 'whatsapp');
+    ok(has(l, 'klip', /^Mesajınız nedir/) && wa && wa[2] === 'yarın geliyorum' && wa[3] === '05321112255' && !has(l, 'yapay zeka'), '"gönderir misin" mesaj sanılmaz, metni sorar, doğru Ahmet\'e gönderir', l);
+    ok(has(l, 'yerel ses', /yarın geliyorum/) && !l.some((x) => x[1] === 'yerel ses' && /misin/.test(x[2])), 'onay cümlesi telefonun yerel motorunda doğal sesle okunur', l);
+    l = await talk(p, ["Ahmet Eren'e yoldayım diye mesaj atar mısın", 'hayır']); ok(has(l, 'yerel ses', /yoldayım/) && !has(l, 'sms'), 'metin cümlenin içindeyse sormaz; hayır deyince göndermez', l);
+    l = await talk(p, ["Mehmet Demir'e mesaj at geliyorum", 'hayır']); ok(has(l, 'yerel ses', /mehmet kaya olabilir mi/) && !has(l, 'sms'), 'isim kısmen tutuyorsa yanlış kişiye göndermeden sorar', l);
+    l = await talk(p, ["Ahmet'e mesaj at geliyorum", 'ikinci', 'evet']); ok(has(l, 'sms', /^geliyorum$/), 'aynı isimde iki kişi varsa "ikinci" ile seçilir', l);
+    l = await talk(p, ["Annem'e konumumu gönder", 'evet']); ok(has(l, 'sms', /q=39.9,32.8$/), 'konum söylenen kişiye gider', l);
     l = await talk(p, ["Türkiye'nin başkenti neresi"]); const f = at(l, 'klip'), a = at(l, 'yapay zeka'), r = l.find((x) => /Ankara/.test(x[2] || ''));
     ok(f - a < 600 && r && r[0] > f, 'yapay zeka düşünürken hazır cümle söyler (' + (f - a) + ' ms sonra)', l);
     l = await talk(p, ['zart zurt bıdı'], { aiMs: 50 }); ok(!l.some((x) => /hemen|saniye|düşüneyim/.test(x[2] || '')), 'cevap hızlıysa ara cümle söylemez', l);

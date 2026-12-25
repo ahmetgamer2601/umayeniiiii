@@ -22,7 +22,7 @@
     const t0 = Date.now(), n0 = text.length;
     const how = await Promise.race([voice(text), cut]);
     skip = null;
-    if (logRec) (logRec.say = logRec.say || []).push({ how: how || 'kesildi', ms: Date.now() - t0, n: n0 });
+    if (logRec) (logRec.say = logRec.say || []).push({ how: how || 'kesildi', ms: Date.now() - t0, n: n0, ilk: how === 'antalia' && root.UmayVoice ? root.UmayVoice.lastFirstMs : undefined });     // ilk: sesin başlaması kaç ms sürdü
   }
   async function voice(text) {
     const rate = A().rate ? A().rate() : 1, n = N(), gen = ++sayGen;
@@ -36,7 +36,7 @@
       if (gen !== sayGen) return '';
       if (V.ready) {
         const ok = await new Promise((res) => {
-          let acc = false; try { acc = A().say(text, () => res(true)); } catch (e) { acc = false; }
+          let acc = false; try { acc = A().say(text, (err) => res(!err)); } catch (e) { acc = false; }
           if (!acc) { res(false); return; }
           setTimeout(() => res(true), max);
         });
@@ -91,7 +91,7 @@
       if (kind === 'command' && U.instant(t)) timer = setTimeout(() => { try { N().endListen(); } catch (e) {} }, 450);
     };
     try {
-      const r = await N().listen({ lang: 'tr-TR', offline: !navigator.onLine, bias: bias() });
+      const r = await N().listen({ lang: 'tr-TR', offline: !navigator.onLine, bias: bias(), silenceMs: kind === 'dictate' ? 1500 : kind === 'short' ? 600 : 900 });     // mesaj yazdırırken nefes payı bırak
       gFail = 0;
       lastAlts = ((r && r.alternatives) || []).filter(Boolean);
       if (!lastAlts.length && r && r.text) lastAlts = [r.text];
@@ -120,7 +120,7 @@
     if (logRec) logRec.listen.push({ ms: tRec, aiMs: Date.now() - t1, audioMs: rec.ms, heard: lastAlts, mode });
     return heard;
   }
-  /* kind: 'short' (evet/hayır), 'command', 'dictate' (mesaj metni, yer adı) */
+  /* kind: 'short' (evet/hayır), 'command', 'name' (kişi, yer adı), 'dictate' (mesaj metni) */
   async function listenOnce(kind) {
     if (stopAll) return '';
     preAI = null; lastAlts = [];
@@ -137,7 +137,7 @@
     throw err || new Error('dinlenemedi');
   }
   async function listen(kind) {
-    kind = kind || 'dictate';
+    kind = kind || 'name';
     let t = await listenOnce(kind);
     if (!t && !stopAll) { await say('Sizi duyamadım. Tekrar söyler misiniz?'); t = await listenOnce(kind); }
     if (t) A().show(t, 'user');
@@ -156,24 +156,32 @@
     if (contactCache && Date.now() - contactAt < 300000) return contactCache;
     const r = await N().contacts(); contactCache = r.list || []; contactAt = Date.now(); return contactCache;
   }
-  async function pickContact(queries) {
+  async function pickContact(queries, shown) {
     const qs = (Array.isArray(queries) ? queries : [queries]).filter(Boolean);
     const list = await contacts();
     if (!list.length) { await say('Rehberinize erişemedim ya da rehber boş. Rehber iznini kontrol edin.'); return null; }
-    let r = {};
-    for (const q of qs) { r = pickBest(q, list); if (r.best || r.ambiguous) break; }
+    let r = {}, part = null;
+    for (const q of qs) { r = pickBest(q, list); if ((r.best || r.ambiguous) && !r.partial) break; if (r.partial && !part) part = r; r = {}; }
+    if (!r.best && !r.ambiguous && part) {                    // ismin yalnızca bir kısmı tuttu: yanlış kişiye gitmesin diye sor
+      if (part.ambiguous) r = part;
+      else if (await ask((shown || qs[0]) + ' adında birini bulamadım. ' + part.best.name + ' olabilir mi?')) return part.best;
+      else return null;
+    }
     if (r.ambiguous) {
       const names = r.ambiguous.map((c) => c.name);
       await say('Birkaç kişi buldum: ' + names.join(', ') + '. Hangisi?');
       const t = await listen(); if (!t) return null;
-      let r2 = {}; for (const q of [t].concat(lastAlts)) { r2 = pickBest(q, r.ambiguous); if (r2.best || r2.ambiguous) break; }
-      r = r2.best ? r2 : { best: (r2.ambiguous || r.ambiguous)[0] };
+      const nth = norm(t).match(/\b(birinci|ilk|ikinci|ucuncu|sonuncu)/), at = nth ? { birinci: 0, ilk: 0, ikinci: 1, ucuncu: 2, sonuncu: r.ambiguous.length - 1 }[nth[1]] : -1;
+      let r2 = r.ambiguous[at] ? { best: r.ambiguous[at] } : {}; if (!r2.best) for (const q of [t].concat(lastAlts)) { r2 = pickBest(q, r.ambiguous); if (r2.best || r2.ambiguous) break; }
+      if (!r2.best) { await say('Hangisi olduğunu anlayamadım. Kişinin adını ve soyadını söyleyerek tekrar deneyin.'); return null; }     // tahminle yanlış kişiye gitmesin
+      r = r2;
     }
-    if (!r.best) { await say((qs[0] ? qs[0] + ' adında ' : '') + 'bir kişi bulamadım.'); return null; }
+    if (!r.best) { const w = shown || qs[0]; await say((w ? w + ' adında ' : '') + 'bir kişi bulamadım.'); return null; }
     return r.best;
   }
   function getPrefs() { try { return JSON.parse(localStorage.getItem('umay.prefs') || '{}'); } catch (e) { return {}; } }
   function setPrefs(o) { try { localStorage.setItem('umay.prefs', JSON.stringify(Object.assign(getPrefs(), o))); } catch (e) {} }
+  const dot = (s) => (/[.!?]$/.test(s) ? s : s + '.');
   const needAsk = () => !getPrefs().noConfirm;
   function getPlaces() { try { return JSON.parse(localStorage.getItem('umay.places') || '[]'); } catch (e) { return []; } }
   function timeWords(h, m) { return numWord(h) + (m ? ' ' + numWord(m) : (h === 0 ? '' : '')); }
@@ -281,18 +289,32 @@
         let q = c.name;
         if (!q) { await say('Kimi arayayım?'); q = await listen(); if (!q) return; }
         if (c.retry && c.name && !(await known(names))) return retryAI(c);
-        const p = await pickContact(c.name ? names : [q]); if (!p) return;
+        const p = await pickContact(c.name ? names : [q], c.show); if (!p) return;
         if (!needAsk() || await ask(p.name + ' aranıyor. Onaylıyor musunuz?')) { return n.call({ number: p.number }); }
         return say('Tamam, vazgeçtim.');
       }
       case 'sms': {
-        let q = c.name, msg = c.text;
+        let q = c.name, msg = U.cleanText(c.text || ''), show = c.show;
+        if (c.words && msg) {                                  // "Ayşe Teyze'ye geç kalacağım diye": ismin nerede bittiğine rehber karar verir
+          const k = U.nameLen(c.words, await contacts());
+          if (k && k < c.words.length) { q = c.words.slice(0, k).join(' '); msg = U.cleanText(c.words.slice(k).join(' ')); names = [q]; show = q; }
+        }
         if (!q) { await say('Kime mesaj göndereyim?'); q = await listen(); if (!q) return; }
         if (c.retry && c.name && !(await known(names))) return retryAI(c);
-        const p = await pickContact(c.name ? names : [q]); if (!p) return;
-        if (!msg) { await say('Mesajınız nedir?'); msg = await listen(); if (!msg) return; }
+        const p = await pickContact(c.name ? names : [q], show); if (!p) return;
+        let read = '';
+        if (c.loc) {
+          let l; try { l = await n.location(); } catch (e) { return say('Konum izni gerekiyor. Lütfen izin verin.'); }
+          if (!l || !l.found) return say('Konumunuzu bulamadım. Telefonun konumu açık mı kontrol edin.');
+          msg = 'Konumum: https://maps.google.com/?q=' + l.lat + ',' + l.lng; read = 'şu anki konumunuz';
+        }
+        if (!msg) {
+          await say('Mesajınız nedir?'); msg = await listen('dictate'); if (!msg) return;
+          if (/^(iptal|vazgec|vazgectim|bos ver)$/.test(norm(msg))) return say('Tamam, vazgeçtim.');
+        }
+        read = read || msg;
         if (c.wa) {
-          if (!needAsk() || await ask(p.name + ' kişisine WhatsApp ile şu mesaj gönderilecek: ' + msg + '. Göndereyim mi?')) {
+          if (!needAsk() || await ask(p.name + ' kişisine WhatsApp mesajı: ' + dot(read) + ' Göndereyim mi?')) {
             const acc = await n.accessStatus().catch(() => ({ enabled: false }));
             if (acc.enabled) {
               await say('WhatsApp açılıyor.');
@@ -306,7 +328,7 @@
           }
           return say('Tamam, mesajı göndermedim.');
         }
-        if (!needAsk() || await ask(p.name + ' kişisine şu mesaj gönderilecek: ' + msg + '. SMS ücretli olabilir. Göndereyim mi?')) { await n.sms({ number: p.number, text: msg }); return say('Mesaj gönderildi.'); }
+        if (!needAsk() || await ask(p.name + ' kişisine mesaj: ' + dot(read) + ' SMS ücretli olabilir. Göndereyim mi?')) { await n.sms({ number: p.number, text: msg }); return say('Mesaj gönderildi.'); }
         return say('Tamam, mesajı göndermedim.');
       }
       case 'search': {
@@ -434,7 +456,7 @@
         for (const m of l) { await say(m.title + ': ' + m.text); }
         const f = l[0];
         if (await ask(f.title + ' kişisine cevap yazmak ister misiniz?')) {
-          await say('Mesajınız nedir?'); const msg = await listen(); if (!msg) return;
+          await say('Mesajınız nedir?'); const msg = await listen('dictate'); if (!msg) return;
           return runCmd({ type: 'sms', wa: /whatsapp/.test(f.pkg), name: norm(f.title), text: msg }, [norm(f.title)]);
         }
         return;
@@ -520,7 +542,7 @@
     const t = r.action;
     const nm = (r.name || '').trim();
     if (t === 'call') return [{ type: 'call', name: nm }, nm ? [nm].concat(names) : names];
-    if (t === 'sms') return [{ type: 'sms', name: nm, text: (r.text || '').trim() }, nm ? [nm].concat(names) : names];
+    if (t === 'sms') return [{ type: 'sms', name: nm, text: U.cleanText(r.text || ''), show: nm }, nm ? [nm].concat(names) : names];
     if (t === 'alarm') {
       if (r.minutes_from_now > 0) { const d = new Date(Date.now() + r.minutes_from_now * 60000); return [{ type: 'alarm', hour: d.getHours(), minute: d.getMinutes(), rel: r.minutes_from_now }, names]; }
       if (Number.isInteger(r.hour) && r.hour >= 0 && r.hour <= 23) return [{ type: 'alarm', hour: r.hour, minute: Number.isInteger(r.minute) ? r.minute : 0 }, names];
@@ -532,7 +554,7 @@
     if (t === 'threat_on' || t === 'threat_off') return [{ type: 'threat', on: t === 'threat_on' }, names];
     if (t === 'nav_stop' || t === 'nav_info') return [{ type: t.replace('_', '') }, names];
     if (t === 'translate') return [{ type: 'translate', text: (r.text || '').trim(), code: r.target_code, lang: r.target_language, reply: r.reply }, names];
-    if (t === 'whatsapp') return [{ type: 'sms', wa: true, name: nm, text: (r.text || '').trim() }, nm ? [nm].concat(names) : names];
+    if (t === 'whatsapp') return [{ type: 'sms', wa: true, name: nm, text: U.cleanText(r.text || ''), show: nm }, nm ? [nm].concat(names) : names];
     if (t === 'search') { const a = norm(r.app || 'google'); const k = /youtube|yutub/.test(a) ? ['youtube', 'YouTube'] : /spotif/.test(a) ? ['spotify', 'Spotify'] : /harita|maps/.test(a) ? ['maps', 'Harita'] : /trendyol/.test(a) ? ['trendyol', 'Trendyol'] : ['google', 'Google']; return [{ type: 'search', app: k[0], appName: k[1], q: (r.query || r.text || '').trim() }, names]; }
     if (t === 'tap') return [{ type: 'ui', op: 'tap', text: r.text || r.query || '' }, names];
     if (t === 'type_text') return [{ type: 'ui', op: 'type', text: r.text || '' }, names];
@@ -683,6 +705,7 @@
   function init() {
     const n = N(); if (!n) return;
     U.available = true;
+    try { if (!FAST() && root.UmayVoice && root.UmayVoice.enabled) root.UmayVoice.load(); } catch (e) {}      // doğal ses ilk cevaba hazır olsun
     try { n.addListener('heard', (e) => { if (heardCb && e && e.text) heardCb(e.text); }); n.addListener('level', (e) => { root.UmayLevel = (e && e.v) || 0; }); } catch (e) {}
     const sb = document.getElementById('sosbtn');
     if (sb) {

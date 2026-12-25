@@ -30,7 +30,7 @@ Her cümle için JSON ile TEK bir eylem seç:
 - navigate: kullanıcı bir yere gitmek istiyor. destination = yerin adı, eksiz ve düzgün yazılmış ("Kızılay'a" -> "Kızılay", "en yakın eczaneye" -> "eczane"). nav_stop: navigasyonu kapat. nav_info: ne kadar kaldı, nereye döneceğim.
 - threat_on: tehdit modunu aç; kullanıcı çevredeki engellerin/nesnelerin sürekli söylenmesini istiyor. threat_off: bu uyarıları kapat.
 - translate: çeviri. text = çevrilecek metin (kullanıcı söylemediyse boş bırak), target_language = hedef dilin Türkçe adı (ör. "İngilizce"), target_code = BCP-47 kodu (ör. "en"), reply = SADECE çeviri metni.
-- whatsapp: WhatsApp ile mesaj. name = kişi, text = mesaj metni (söylenmediyse boş).
+- whatsapp: WhatsApp ile mesaj. name = kişi, text = mesaj metni (söylenmediyse boş). sms ve whatsapp için: "gönderir misin", "atar mısın", "lütfen", "şu mesajı" gibi istek sözleri mesaj metni DEĞİLDİR; yalnızca bunlar söylendiyse text boş kalsın. name = söylenen adın ve soyadın tamamı, eksiz ("Ahmet Eren'e" -> "Ahmet Eren").
 - search: bir uygulamada arama (YouTube, Spotify, Google, Harita, Trendyol). app = uygulama, query = aranacak şey.
 - agent: telefondaki bir uygulamada birden çok adımlı iş ("şuna gir şunu yap", "Instagram'da şu kişiye bak", "ayarlardan wifi'yi aç"). text = hedefin tam cümlesi.
 - look: kullanıcı kameraya bakılmasını istiyor. kind = scene (önümde/etrafımda ne var), money (elimdeki para), color (bu ne renk), read (şunu oku, ne yazıyor, tabela/etiket/menü), bus (hangi otobüs/tramvay geliyor), traffic (trafik/yaya ışığı), product (bu ne ürün, son kullanma tarihi), find (kapı, asansör, tuvalet, merdiven, çıkış gibi bir şeyi bul; query = aranan şey).

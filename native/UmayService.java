@@ -528,7 +528,7 @@ public class UmayService extends LifecycleService {
         if (stopped) return;
         boolean ui = now - previewWant < 1500, prev = ui && now - lastPreview >= 80;
         boolean need = (alerts && !isMuted()) || ui;                    // kimse bakmıyor ve tehdit modu kapalıysa model çalışmaz (pil)
-        boolean det = need && detector != null && speaker != null && now - lastFrameAt >= 1000L / fpsLimit && detBusy.compareAndSet(false, true);
+        boolean det = need && !(UmayTts.busy && (!alerts || isMuted())) && detector != null && speaker != null && now - lastFrameAt >= 1000L / fpsLimit && detBusy.compareAndSet(false, true);
         if (!wantSnap && !prev && !det) return;
         final ImageProxy.PlaneProxy p = image.getPlanes()[0];
         final int rs = p.getRowStride(), ps = p.getPixelStride(), w = image.getWidth(), h = image.getHeight(), rot = image.getImageInfo().getRotationDegrees();

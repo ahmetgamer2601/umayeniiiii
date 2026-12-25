@@ -91,6 +91,7 @@ public class UmayNativePlugin extends Plugin {
         final Context ctx = getContext();
         final String lang = call.getString("lang", "tr-TR");
         final boolean offline = Boolean.TRUE.equals(call.getBoolean("offline", false));
+        final long quiet = Math.max(500, Math.min(3000, call.getInt("silenceMs", 900)));
         final ArrayList<String> bias = new ArrayList<String>();
         JSArray biasArr = call.getArray("bias");
         if (biasArr != null) {
@@ -143,8 +144,8 @@ public class UmayNativePlugin extends Plugin {
                     i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 6);
                     i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
                     i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline);
-                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
-                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, quiet);
+                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, quiet);
                     // Android 13+: rehberdeki isimleri tanıyıcıya ipucu olarak ver (isim doğruluğunu artırır)
                     if (Build.VERSION.SDK_INT >= 33 && !bias.isEmpty()) i.putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", bias);
                     rec.startListening(i);
@@ -622,6 +623,9 @@ public class UmayNativePlugin extends Plugin {
 
     /** Çalan sesi keser; onu bekleyen çağrı da hemen biter (yoksa arayüz 25 sn takılırdı). */
     private synchronized void stopSpeakNow() {
+        voiceGen.incrementAndGet();
+        android.media.AudioTrack tr = voiceTrack;
+        if (tr != null) try { tr.pause(); tr.flush(); } catch (Exception e) { }
         android.media.MediaPlayer m = mp;
         PluginCall c = mpCall;
         mp = null; mpCall = null;
@@ -629,6 +633,141 @@ public class UmayNativePlugin extends Plugin {
         try { if (m != null) m.release(); } catch (Exception e) { }
         if (c != null) c.resolve();
         try { if (xtts != null) xtts.stop(); } catch (Exception e) { }
+    }
+
+    /* ---------- Antalia: yerel motorda doğal ses ---------- */
+    private final java.util.concurrent.ExecutorService voiceExec = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicInteger voiceGen = new java.util.concurrent.atomic.AtomicInteger();      // her yeni söz ya da kesme artırır
+    private volatile android.media.AudioTrack voiceTrack = null;
+    private UmayTts voice = null;                       // yalnızca voiceExec içinde kullanılır
+    private static final UmayTts.Stop NEVER = new UmayTts.Stop() { @Override public boolean now() { return false; } };
+
+    private byte[] asset(String path) throws Exception {
+        java.io.InputStream in = getContext().getAssets().open(path);
+        try {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(1 << 20);
+            byte[] b = new byte[65536]; int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            return o.toByteArray();
+        } finally { in.close(); }
+    }
+
+    private UmayTts openVoice(int threads) throws Exception {
+        String d = "public/antalia/models/";
+        return new UmayTts(asset(d + "text.int8.onnx"), asset(d + "cond.int8.onnx"), asset(d + "flow.int8.onnx"), asset(d + "vocoder.int8.onnx"), threads);
+    }
+
+    private static long time(UmayTts t) throws Exception {
+        long best = Long.MAX_VALUE;
+        for (String s : new String[] { "merhaba, sizi dinliyorum.", "tamam, hemen bakıyorum.", "ses hazır, başlayabiliriz." }) {
+            long t0 = System.nanoTime();
+            t.synth(s, 4, 1, NEVER);
+            best = Math.min(best, System.nanoTime() - t0);
+        }
+        return best / 1000000L;
+    }
+
+    /** Modeli açar. İlk açılışta bu telefonda kaç çekirdeğin en hızlı olduğunu ölçer ve hatırlar. */
+    @PluginMethod
+    public void voiceLoad(final PluginCall call) {
+        voiceExec.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (voice == null) {
+                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+                        android.content.SharedPreferences sp = getContext().getSharedPreferences("umay_voice", Context.MODE_PRIVATE);
+                        int cores = Runtime.getRuntime().availableProcessors(), best = sp.getInt("threads", 0);
+                        if (best > 0) { voice = openVoice(best); time(voice); }
+                        else {
+                            long ms = Long.MAX_VALUE;
+                            for (int n : new int[] { 1, 2, 4 }) {
+                                if (n > cores) break;
+                                UmayTts t = openVoice(n);
+                                long k;
+                                try { k = time(t); } catch (Exception e) { t.close(); throw e; }
+                                if (k < ms * 0.92) { if (voice != null) voice.close(); voice = t; ms = k; best = n; } else t.close();
+                            }
+                            sp.edit().putInt("threads", best).apply();
+                        }
+                    }
+                    call.resolve();
+                } catch (Throwable e) { call.reject("Yerel ses açılamadı: " + e); }
+            }
+        });
+    }
+
+    /** chunks: okunuşa çevrilmiş metin parçaları. İlk parça hazır olur olmaz çalar, sonrakiler o sırada üretilir. */
+    @PluginMethod
+    public void voiceSay(final PluginCall call) {
+        JSArray arr = call.getArray("chunks");
+        final ArrayList<String> chunks = new ArrayList<String>();
+        for (int k = 0; arr != null && k < arr.length() && k < 60; k++) { String s = arr.optString(k, ""); if (!s.isEmpty() && s.length() <= 400) chunks.add(s); }
+        if (chunks.isEmpty()) { call.reject("Metin yok"); return; }
+        final int steps = Math.max(2, Math.min(8, call.getInt("steps", 4)));
+        final double rate = Math.max(0.7, Math.min(1.5, call.getDouble("rate", 1.0)));
+        stopSpeakNow();
+        final int gen = voiceGen.get();
+        final long t0 = System.nanoTime();
+        final short[] end = new short[0];
+        final java.util.concurrent.LinkedBlockingQueue<short[]> q = new java.util.concurrent.LinkedBlockingQueue<short[]>();
+        final String[] err = { null };
+        voiceExec.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (voice == null) throw new IllegalStateException("model açık değil");
+                    UmayTts.Stop stop = new UmayTts.Stop() { @Override public boolean now() { return gen != voiceGen.get(); } };
+                    UmayTts.busy = true;
+                    for (int k = 0; k < chunks.size() && !stop.now(); k++) {
+                        short[] a = voice.synth(chunks.get(k), steps, rate, stop);
+                        if (a == null) break;
+                        q.add(a);
+                        if (k < chunks.size() - 1) q.add(new short[(int) (UmayTts.SR * (chunks.get(k).matches(".*[.?!]$") ? 0.12 : 0.06))]);
+                    }
+                } catch (Throwable e) { err[0] = String.valueOf(e); }
+                finally { UmayTts.busy = false; q.add(end); }
+            }
+        });
+        new Thread(new Runnable() { @Override public void run() { playVoice(call, q, end, gen, t0, err); } }, "umay-ses").start();
+    }
+
+    private void playVoice(PluginCall call, java.util.concurrent.LinkedBlockingQueue<short[]> q, short[] end, int gen, long t0, String[] err) {
+        android.media.AudioTrack tr = null;
+        int first = -1;
+        long written = 0;
+        try {
+            for (short[] a; (a = q.take()) != end && gen == voiceGen.get();) {
+                if (tr == null) {
+                    int min = android.media.AudioTrack.getMinBufferSize(UmayTts.SR, android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                    tr = new android.media.AudioTrack(
+                        new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+                        new android.media.AudioFormat.Builder().setSampleRate(UmayTts.SR).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build(),
+                        Math.max(min, UmayTts.SR / 5), android.media.AudioTrack.MODE_STREAM, android.media.AudioManager.AUDIO_SESSION_ID_GENERATE);
+                    synchronized (this) {                       // kesme isteği tam bu arada gelmiş olabilir
+                        if (gen != voiceGen.get()) break;
+                        voiceTrack = tr;
+                        tr.play();
+                    }
+                    first = (int) ((System.nanoTime() - t0) / 1000000L);
+                }
+                for (int o = 0; o < a.length && gen == voiceGen.get();) {
+                    int n = tr.write(a, o, Math.min(4800, a.length - o));
+                    if (n < 0) throw new IllegalStateException("AudioTrack " + n);
+                    if (n == 0) Thread.sleep(10);
+                    o += n; written += n;
+                }
+            }
+            if (tr != null && gen == voiceGen.get()) {
+                tr.stop();                                     // kalan ses sonuna kadar çalar
+                long until = System.nanoTime() + 1500000000L;
+                while (gen == voiceGen.get() && (tr.getPlaybackHeadPosition() & 0xffffffffL) < written && System.nanoTime() < until) Thread.sleep(15);
+            }
+        } catch (Throwable e) { err[0] = String.valueOf(e); }
+        finally {
+            synchronized (this) { if (voiceTrack == tr) voiceTrack = null; }
+            if (tr != null) try { tr.release(); } catch (Exception e) { }
+        }
+        if (first < 0 && err[0] != null) { call.reject(err[0]); return; }
+        JSObject r = new JSObject(); r.put("first", first); call.resolve(r);
     }
 
     @PluginMethod

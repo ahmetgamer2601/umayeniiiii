@@ -4,7 +4,7 @@
 //   -> {type: "synth", id, text, steps?, speed?, seed}   (steps / speed default to the release's)
 //   <- {type: "text", id, modelText} {type: "chunk", id, index, count, audio, timings} ... {type: "done", id, stats}
 //   <- {type: "error", id?, message}
-import { Engine, PRECISIONS, SAMPLE_RATE, speak } from "./tts.js";
+import { Engine, PRECISIONS, SAMPLE_RATE, speak, splitModelText } from "./tts.js";
 import { loadFrontend } from "./frontend.js";
 
 const BASE = new URL("../", import.meta.url);
@@ -101,7 +101,23 @@ async function init({ backend = "wasm", threads = 0, precision = "mixed", ortMod
   });
 }
 
+// UMAY: ses telefonun yerel motorunda üretilirken (UmayTts.java) burada yalnızca metin okunuşa çevrilir ve parçalara bölünür.
+// İlk parça kısa tutulur ki ses hemen başlasın; sonrakiler, öncekiler çalarken hazırlanır.
+export function quickChunks(modelText) {
+  const out = [];
+  for (const s of splitModelText(modelText, 110, 60)) {
+    if (!out.length && s.length > 45) {
+      const m = s.match(/^(.{14,60}?[,;:])\s+(.{8,})$/u);
+      if (m) { out.push(m[1], m[2]); continue; }
+    }
+    out.push(s);
+  }
+  return out;
+}
+
+let latest = 0;                      // en son istenen cümle: eskisi yarıda bırakılır, yenisi sıra beklemez
 async function synth({ id, text, steps, speed, seed = 0 }) {
+  if (id < latest) return;
   const t0 = performance.now();
   const modelText = frontend.modelText(text);
   const tNorm = performance.now() - t0;
@@ -110,6 +126,8 @@ async function synth({ id, text, steps, speed, seed = 0 }) {
   const timings = { normalize: tNorm, text: 0, cond: 0, flow: 0, vocoder: 0, istft: 0, post: 0 };
   let c0 = performance.now();
   for await (const { audio, index, count: n, timings: tm } of speak(engine, modelText, { seed, steps, speed })) {
+    await new Promise((r) => setTimeout(r));
+    if (id < latest) return;
     compute += performance.now() - c0;
     for (const k in tm) timings[k] += tm[k];
     samples += audio.length;
@@ -123,9 +141,12 @@ async function synth({ id, text, steps, speed, seed = 0 }) {
 let queue = Promise.resolve();
 onmessage = (ev) => {
   const msg = ev.data;
+  if (msg.type === "synth" || msg.type === "stop") latest = msg.id;
   queue = queue.then(async () => {
     try {
-      if (msg.type === "init") await init(msg);
+      if (msg.type === "init" && msg.textOnly) { frontend = await loadFrontend(new URL("assets/frontend-data.json.gz", BASE)); frontend.modelText("Merhaba, 15 Ekim'de 1.250 TL."); postMessage({ type: "ready", info: { textOnly: true } }); }
+      else if (msg.type === "init") await init(msg);
+      else if (msg.type === "chunks") postMessage({ type: "chunks", id: msg.id, chunks: quickChunks(frontend.modelText(msg.text)) });
       else if (msg.type === "synth") await synth(msg);
     } catch (err) {
       postMessage({ type: "error", id: msg.id, message: String(err?.message || err) });

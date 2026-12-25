@@ -90,31 +90,80 @@
     }
     return Array.from(seen.values()).sort((a, b) => b.score - a.score);
   }
-  /* Rehberde en iyi eşleşme: {best} ya da {ambiguous:[...]} ya da {} */
+  /* Rehberde en iyi eşleşme: {best} ya da {ambiguous:[...]} ya da {}. partial: söylenen isim yalnızca kısmen tuttu
+     ("Ahmet Eren" dendi, rehberde sadece "Ahmet" var): çağıran, kullanıcıya sormadan bunu kullanmamalı. */
+  const TITLE = new Set(['abi', 'abim', 'abiye', 'abiyi', 'abla', 'ablaya', 'ablayi', 'ablam', 'hanim', 'hanima', 'hanimi', 'bey', 'beye', 'beyi', 'teyze', 'teyzeye', 'teyzeyi', 'amca', 'amcaya', 'amcayi', 'dayi', 'dayiya', 'dayiyi', 'hoca', 'hocaya', 'hocayi', 'hocam', 'kardes', 'kardesim', 'kanka', 'kankam', 'kankama', 'kankami', 'arkadasim', 'arkadasima', 'arkadasimi', 'doktor', 'usta', 'ustaya']);
   function pickBest(query, items) {
-    let m = matchNames(query, items);
-    if (!m.length) {                           // "Ali abi" gibi fazladan kelime varsa tek tek dene
-      const words = norm(query).split(' ').filter((w) => w.length >= 3);
-      if (words.length > 1) {
-        const all = new Map();
-        for (const w of words) for (const x of matchNames(w, items)) {
+    let m = matchNames(query, items), partial = false;
+    if (!m.length) {
+      const all = norm(query).split(' ').filter(Boolean), core = all.filter((w) => !TITLE.has(w));
+      if (core.length && core.length < all.length) m = matchNames(core.join(' '), items);          // "Ali abi" → "Ali"
+      if (!m.length && core.length > 1) {
+        const got = new Map();
+        for (const w of core) if (w.length >= 3) for (const x of matchNames(w, items)) {
           const k = norm(x.item.name || x.item.label);
-          if (!all.has(k) || all.get(k).score < x.score) all.set(k, x);
+          if (!got.has(k) || got.get(k).score < x.score) got.set(k, x);
         }
-        m = Array.from(all.values()).sort((a, b) => b.score - a.score);
+        m = Array.from(got.values()).sort((a, b) => b.score - a.score); partial = m.length > 0;
       }
     }
     if (!m.length) return {};
     const top = m.filter((x) => m[0].score - x.score < 0.01);
-    if (top.length > 1) return { ambiguous: top.slice(0, 3).map((x) => x.item) };
-    return { best: m[0].item };
+    if (top.length > 1) return { ambiguous: top.slice(0, 3).map((x) => x.item), partial };
+    return { best: m[0].item, partial };
+  }
+  /* Kişi adının nerede bittiğini rehbere bakarak bulur: ["Ayşe","Teyze'ye","geç","kalacağım"] → 2. Bulamazsa 0. */
+  function nameLen(words, items) {
+    let k = 0;
+    for (let n = 1; n <= Math.min(4, words.length); n++) if (matchNames(words.slice(0, n).join(' '), items).length) k = n; else if (k) break;
+    if (k && words[k] && TITLE.has(norm(words[k]))) k++;
+    return k;
   }
 
   /* ---------- komut çözümleme ---------- */
   const FILLER = new Set(['lutfen', 'bana', 'beni', 'su', 'bir']);
   const CALL_V = new Set(['ara', 'arar', 'arayabilir', 'arasana', 'arayin', 'aramak', 'arasan', 'arayalim']);
   const SMS_N = new Set(['mesaj', 'sms', 'mesaji', 'mesajini', 'mesaja']);
-  const SMS_V = new Set(['gonder', 'gonderir', 'gonderebilir', 'gonderin', 'at', 'atar', 'atabilir', 'atsana', 'yaz', 'yazar', 'yazabilir', 'yolla', 'yollar', 'yollayabilir', 'gonderelim', 'atalim']);
+  /* "gönder, gönderir misin, gönderirmisin, göndersene, göndermeni istiyorum": hepsi aynı istek. "gönderme" ve "gönderdi" değil. */
+  const ASK = '(?:misin|misiniz|musun|musunuz)?';
+  const SMS_V = new RegExp('^(?:gonder(?:ir|ebilir|sene|iver|iverir|in|elim|eyim|mek|men|meni|menizi)?|yolla(?:r|yabilir|sana|yiver|yin|yalim|yayim|mak|man|mani|manizi)?|ilet(?:ir|ebilir|sene|iver|in|elim|mek|men|meni|menizi)?|at(?:ar|abilir|sana|iver|in|alim|ayim|mak|man|mani|manizi)?|yaz(?:ar|abilir|sana|iver|alim|ayim|mak|man|mani|manizi)?)' + ASK + '$');
+  const WA_W = /^(whats?ap|vh?ats?ap|wats?ap|vots?ap|wh?ats|vats)/;
+  /* Emri kibarlaştıran sözler: mesajın kendisi değildir. */
+  const POLITE = /^(?:m[iu]s[iu]n(?:[iu]z)?|lutfen|acaba|istiyorum|isterim|isterdim|lazim|gerek|gerekiyor|umay|kanka|zahmet|olmazsa|rica|ederim|olur|tamam|mi|mu|bi|hemen|simdi|artik|hadi|haydi|diye|sunu|soyle|su|mesaji|mesaj|yaz|yazarak)$/;
+  /* Mesaj metnini temizler: baştaki/sondaki emir kalıntıları gider, geriye yalnızca kibarlık sözü kaldıysa metin yok demektir. */
+  function cleanText(T) {
+    T = T.slice();
+    while (T.length && /^m[iu]s[iu]n([iu]z)?$/.test(T[0].n)) T.shift();
+    if (T.length && T.every((x) => POLITE.test(x.n))) return '';
+    const s = () => T.map((x) => x.n).join(' ') + ' ';
+    const cut = s().match(/^(?:(?:lutfen )?(?:istiyorum|isterim|isterdim) |lutfen (?=su |sunu |soyle ))?(?:(?:ve )?(?:ona |icine |icinde |icerigi |mesajda |mesaj )?(?:de ki|sunu yaz|sunu de|soyle yaz|soyle de|su mesaji yaz|su sekilde|sunu soyle|sunu|soyle(?= [^b]))|mesaj su|metin su) /) || s().match(/^(?:istiyorum|isterim|lazim) /);
+    if (cut) T = T.slice(cut[0].trim().split(' ').length);
+    const tail = s().match(/ (?:diye(?: (?:yaz\w*|gonder\w*|at|ilet|soyle))?(?: m[iu]s[iu]n(?:[iu]z)?)?|yazar m[iu]s[iu]n|gonderir m[iu]s[iu]n|atar m[iu]s[iu]n|yaz) $/);
+    if (tail && T.length > tail[0].trim().split(' ').length) T = T.slice(0, T.length - tail[0].trim().split(' ').length);
+    return T.map((x) => x.raw).join(' ').replace(/^[\s:,.;"“”-]+/, '').replace(/["“”]+$/, '').trim();
+  }
+
+  /* "açar mısın / açabilir misin / açarmısın / açsana / açmanı istiyorum" → "aç". Bütün komut kalıpları yalnızca yalın emri tanısa yeter. */
+  const VERB = {};
+  ('aç:açar,açabilir,açsana,açıver,açman,açmanı|kapat:kapatır,kapatabilir,kapatsana,kapatman,kapatmanı|ara:arar,arayabilir,arasana,arayıver,araman,aramanı|oku:okur,okuyabilir,okusana,okuman,okumanı|söyle:söyler,söyleyebilir,söylesene,söylemen,söylemeni|' +
+    'götür:götürür,götürebilir,götürsene,götürmen,götürmeni|bul:bulur,bulabilir,bulsana,bulman,bulmanı|kur:kurar,kurabilir,kursana,kurman,kurmanı|başlat:başlatır,başlatabilir,başlatsana,başlatman,başlatmanı|durdur:durdurur,durdurabilir,durdursana,durdurman|' +
+    'göster:gösterir,gösterebilir,göstersene,göstermen,göstermeni|anlat:anlatır,anlatabilir,anlatsana,anlatman,anlatmanı|kaydet:kaydeder,kaydedebilir,kaydetsene,kaydetmen,kaydetmeni|paylaş:paylaşır,paylaşabilir,paylaşsana,paylaşman,paylaşmanı|bak:bakar,bakabilir,baksana,bakman,bakmanı|' +
+    'kıs:kısar,kısabilir,kıssana,kısman,kısmanı|artır:artırır,artırabilir,artırsana|azalt:azaltır,azaltabilir,azaltsana|yükselt:yükseltir,yükseltebilir,yükseltsene|çal:çalar,çalabilir,çalsana|ver:verir,verebilir,versene,vermen,vermeni|çalıştır:çalıştırır,çalıştırabilir,çalıştırsana|' +
+    'tarif et:tarif eder,tarif edebilir|telefon et:telefon eder,telefon edebilir').split('|').forEach((x) => { const [k, l] = x.split(':'); l.split(',').forEach((f) => { if (!f.includes(' ')) VERB[norm(f)] = { n: norm(k), raw: k }; }); });
+  const MOD = /^m[iu]s[iu]n([iu]z)?$/;
+  function polite(T) {
+    const out = [];
+    for (let i = 0; i < T.length; i++) {
+      const x = T[i], nx = T[i + 1], glued = x.n.match(/^(.+?)m[iu]s[iu]n(?:[iu]z)?$/);
+      if (glued && VERB[glued[1]]) { out.push(VERB[glued[1]]); continue; }
+      const v = VERB[x.n];
+      if (v && nx && MOD.test(nx.n)) { out.push(v); i++; continue; }
+      if (v && /(ma|me)n[iu]?$/.test(x.n) && nx && /^(istiyorum|isterim|isterdim|lazim|gerek|gerekiyor|rica)$/.test(nx.n)) { out.push(v); i++; if (T[i + 1] && T[i + 1].n === 'ederim') i++; continue; }
+      if (v && /(sana|sene|iver)$/.test(x.n)) { out.push(v); continue; }
+      out.push(x);
+    }
+    return out;
+  }
   const OPEN_V = new Set(['ac', 'baslat', 'calistir']);
   const APP_W = new Set(['uygulamasini', 'uygulamasi', 'uygulama', 'programini', 'programi', 'lutfen', 'bana', 'bir', 'su']);
 
@@ -252,30 +301,72 @@
     [/korkuyorum|kayboldum|ne yapacagimi bilmiyorum/, 'lost'], [/gercek misin|insan misin|robot musun/, 'real']
   ];
 
+  const bare = (x) => { const m = String(x.raw).match(/^(.+?)['’`´]/); return m ? m[1] : String(x.raw).replace(/[.,!?;:"“”]+$/g, ''); };
+  const DAT = (x) => /['’`´](?:y|n)?[ae]\W*$/i.test(x.raw) || (x.n.length > 3 && /[ae]$/.test(x.n) && !/['’`´]/.test(x.raw));
+  const NOT_NAME = /^(su|bu|bir|bi|lutfen|bana|sana|hemen|simdi|yeni|sms|uzerinden|uzerinde|uygulamasindan|uygulamasi|ile|ac|acip|gir|girip|ve|hadi|haydi|ya|umay|kisa|sesli|adli|kisisine|kisiye|isimli|numarasina)$/;
+  /* Mesajdan önceki sözler: "Ahmet Eren'e WhatsApp'tan yarın geliyorum diye" → isim + (varsa) mesaj metni */
+  function splitPre(P) {
+    let T = P.filter((x, i) => !WA_W.test(x.n) && !(i && WA_W.test(P[i - 1].n) && /^(tan|dan|ten|den|ta|da|te|de|a|i|ile|uzerinden|uygulamasindan)$/.test(x.n)));
+    while (T.length && NOT_NAME.test(T[0].n)) T.shift();
+    const diye = T.findIndex((x) => /^(diye|seklinde)$/.test(x.n)); if (diye > 0) T = T.slice(0, diye);
+    let k = T.findIndex((x) => /['’`´](?:y|n)?[ae]\W*$/i.test(x.raw)) + 1;                    // kesme işaretli yönelme eki en güvenilir işaret
+    if (!k) { k = T.findIndex(DAT) + 1; while (k && T[k] && TITLE.has(T[k].n)) k++; }
+    if (!k || (diye < 0 && T.slice(k).every((x) => NOT_NAME.test(x.n)))) k = k || T.length;
+    const clean = (a) => a.filter((x) => !NOT_NAME.test(x.n));
+    const rest = T.slice(k);
+    return { name: clean(T.slice(0, k)), rest: rest.every((x) => NOT_NAME.test(x.n)) ? [] : rest, words: T.filter((x, i) => i < k || !NOT_NAME.test(x.n)) };
+  }
   function parseSms(T) {
-    const si = T.findIndex((x) => SMS_N.has(x.n));
-      let sj = -1;
-      for (let j = si + 1; j < T.length; j++) if (SMS_V.has(T[j].n)) { sj = j; break; }
-      if (sj < 0 && si > 0) { for (let j = 0; j < si; j++) if (SMS_V.has(T[j].n)) { sj = j; break; } }
-      const wa = T.some((x) => /^(whatsap|vatsap|watsap|votsap)/.test(x.n));
-      const WAW = /^(whatsap|vatsap|watsap|votsap|ac|acip|gir|girip|de|da|den|dan|tan|ten|uzerinden|ile)/;
-      let nameT = T.slice(0, si).filter((x) => !FILLER.has(x.n) && !SMS_V.has(x.n) && !WAW.test(x.n));
-      let textT = [];
-      if (sj > si) textT = T.slice(sj + 1);
-      if (!nameT.length && sj >= 0) {            // "mesaj gönder Ahmet'e geliyorum"
-        const rest = T.slice(sj + 1);
-        if (rest.length) { nameT = [rest[0]]; textT = rest.slice(1); }
+    const si = T.findIndex((x) => SMS_N.has(x.n)), wa = T.some((x) => WA_W.test(x.n));
+    let sj = T.findIndex((x, j) => j > si && SMS_V.test(x.n));
+    if (sj < 0) for (let j = 0; j < si; j++) if (SMS_V.test(T[j].n)) { sj = j; break; }
+    let pre = splitPre(si >= 0 ? T.slice(0, si).filter((x, j) => j !== sj) : T.slice(0, sj)), text = '';
+    if (sj > si) {
+      let after = T.slice(sj + 1);
+      while (after.length && MOD.test(after[0].n)) after = after.slice(1);
+      if (!pre.name.length && after.length && !after.every((x) => POLITE.test(x.n))) {      // "mesaj gönder Ahmet'e geliyorum"
+        while (after.length > 1 && (POLITE.test(after[0].n) || WA_W.test(after[0].n))) after = after.slice(1);
+        const p = splitPre(after); let k = after.findIndex(DAT) + 1; if (!k) k = 1;
+        pre = { name: p.name.length < after.length ? p.name : after.slice(0, k), rest: [], words: [] };
+        after = after.slice(after.indexOf(pre.name[pre.name.length - 1]) + 1);
       }
-      return { type: 'sms', wa, name: nameT.map((x) => x.n).join(' '), text: textT.map((x) => x.raw).join(' ').trim() };
+      text = cleanText(after);
+      if (!text && si >= 0) text = cleanText(T.slice(si + 1, sj).filter((x) => !WA_W.test(x.n) && !DAT(x) || T.slice(si + 1, sj).length > 2));      // "Ahmet'e mesaj, geliyorum, gönder"
+    }
+    if (!text && pre.rest.length) text = cleanText(pre.rest);
+    const out = { type: 'sms', wa, name: pre.name.map((x) => norm(bare(x))).join(' '), text };
+    if (pre.name.length) out.show = pre.name.map(bare).join(' ');
+    if (pre.rest.length && text) out.words = pre.words.map((x) => x.raw);                     // isim nerede bitiyor: çalıştırırken rehberle kesinleştirilir
+    return out;
+  }
+  /* "mesaj" kelimesi geçmeyen istek: "Ahmet'e WhatsApp'tan geliyorum yaz", "anneme geç kalacağım diye yaz" */
+  function smsNoNoun(T, t) {
+    if (/\b(konum\w*|foto\w*|resim\w*|resmi|video\w*|dosya\w*|para|lira|ekran\w*|arama\w*|kutu\w*|buraya|oraya|not|nota|notlara|google\w*|youtube\w*|adres\w*|ses kaydi|bana|kac|ne|nasil|mail\w*|eposta)\b/.test(t)) return null;
+    let e = T.length; while (e > 1 && (MOD.test(T[e - 1].n) || /^(lutfen|istiyorum|lazim|gerekiyor)$/.test(T[e - 1].n))) e--;
+    const v = e - 1, wa = T.some((x) => WA_W.test(x.n));
+    if (v < 1) return null;
+    const p0 = T.slice(0, v), ap = p0.some((x) => /['’`´](?:y|n)?[ae]\W*$/i.test(x.raw)), diye = p0.length > 2 && p0[p0.length - 1].n === 'diye';
+    if (SMS_V.test(T[v].n) && (wa || ((ap || diye) && /^(yaz|gonder|yolla|ilet)/.test(T[v].n)))) {
+      const c = parseSms(T.slice(0, v + 1)); if (c.name) return c;
+    }
+    const w = T.findIndex((x, j) => j > 0 && SMS_V.test(x.n));                                 // "Ahmet'e WhatsApp'tan yaz geliyorum"
+    if (wa && w > 0 && T.findIndex((x) => WA_W.test(x.n)) < w) { const c = parseSms(T); if (c.name) return c; }
+    return null;
   }
 
   function parse(raw, now) {
-    const T = strip(toks(raw));
-    const t = T.map((x) => x.n).join(' ');
+    const T0 = strip(toks(raw)), t0 = T0.map((x) => x.n).join(' ');
+    // Mesajın içindeki sözler başka komut sanılmasın: "anneme mesaj at neredeyim diye"
+    if (!/\bacil\b/.test(t0) && !/onay|sormadan/.test(t0)) {
+      const si = T0.findIndex((x) => SMS_N.has(x.n));
+      if (si >= 0 && T0.some((x) => SMS_V.test(x.n))) return parseSms(T0);
+      const li = T0.findIndex((x) => /^(konumumu|konumu|yerimi)$/.test(x.n));                    // "Ahmet'e WhatsApp'tan konumumu gönder"
+      if (si < 0 && li > 0 && T0.slice(li + 1).some((x) => SMS_V.test(x.n) || /^paylas/.test(x.n))) { const c = parseSms(T0.slice(0, li).concat([{ n: 'gonder', raw: 'gönder' }])); if (c.name) return Object.assign(c, { loc: true, text: '' }); }
+      if (si < 0) { const c = smsNoNoun(T0, t0); if (c) return c; }
+    }
+    const T = polite(T0), t = T.map((x) => x.n).join(' ');
     if (!t) return { type: 'none' };
     if (/^(umay|hey umay)$/.test(t)) return { type: 'hello' };
-    // Mesajın içindeki sözler başka komut sanılmasın: "anneme mesaj at neredeyim diye"
-    if (!/\bacil\b/.test(t) && T.some((x) => SMS_N.has(x.n)) && T.some((x) => SMS_V.has(x.n))) return parseSms(T);
     if (/^(iptal|vazgec|bos ver|kapat|dur)$/.test(t)) return { type: 'cancel' };
     if (/(hizli ses|ses hizli|sesi hizlandir|robot ses)/.test(t) && !/konus/.test(t)) return { type: 'voicemode', fast: true };
     if (/(dogal ses|ses dogal|sesi dogal|eski ses|guzel ses)/.test(t)) return { type: 'voicemode', fast: false };
@@ -286,7 +377,7 @@
     }
     if (/\b(pil|sarj|batarya)/.test(t)) return { type: 'battery' };
     if (/(paylasimi|takibi|konum paylasimini)\s+(durdur|bitir|kapat|iptal)/.test(t)) return { type: 'stopshare' };
-    if (/(konumumu|yerimi)\s+(paylas|takip ettir|izlet)|konum paylas|beni takip ettir/.test(t)) return { type: 'share' };
+    if (/(konumumu|yerimi)\s+(paylas|takip ettir|izlet|gonder|at$|yolla)|konum paylas|beni takip ettir/.test(t)) return { type: 'share' };
     if (/(yeni )?mesajim var mi|mesajlarimi oku|bildirimleri oku|bildirimlerimi oku|kim yazdi|son mesajlar|mesajlari oku/.test(t)) return { type: 'notifs' };
     if (/dusme.*(kapat|kapa|kes)/.test(t)) return { type: 'tune', what: 'fall', dir: 0, on: false };
     if (/dusme.*\b(ac|acik|baslat)\b/.test(t)) return { type: 'tune', what: 'fall', dir: 0, on: true };
@@ -360,13 +451,16 @@
     // "şuna gir şunu yap" türü çok adımlı iş
     if (T.length >= 4 && T.some((x) => /^(gir|girip)$/.test(x.n)) && T.some((x) => /^(yap|bak|bul|sec|ekle|oku|ac|kapat|degistir|ayarla)$/.test(x.n)) && !T.some((x) => SMS_N.has(x.n))) return { type: 'agent', goal: raw };
 
-    if (T.some((x) => SMS_N.has(x.n))) return parseSms(T);
+    if (T.some((x) => SMS_N.has(x.n))) return parseSms(T0);
     // arama
-    const ci = T.findIndex((x) => CALL_V.has(x.n));
+    const ci = T.findIndex((x, i) => CALL_V.has(x.n) || (x.n === 'telefon' && T[i + 1] && /^(et|ac)$/.test(T[i + 1].n)));
     if (ci >= 0) {
-      let nameT = T.slice(0, ci).filter((x) => !FILLER.has(x.n));
-      if (!nameT.length) nameT = T.slice(ci + 1).filter((x) => !FILLER.has(x.n));
-      return { type: 'call', name: nameT.map((x) => x.n).join(' ') };
+      const ok = (x, i, a) => !FILLER.has(x.n) && !WA_W.test(x.n) && !/^(telefonla|telefondan|cepten|hemen|simdi|istiyorum|et|ac|tan|dan|uzerinden|goruntulu|sesli|umay|misin|musun|kisisini|adli)$/.test(x.n);
+      let nameT = T.slice(0, ci).filter(ok);
+      if (!nameT.length) nameT = T.slice(ci + 1).filter(ok);
+      const c = { type: 'call', name: nameT.map((x) => norm(bare(x))).join(' ') };
+      if (nameT.length) c.show = nameT.map(bare).join(' ');
+      return c;
     }
     // uygulama aç
     const oi = T.findIndex((x) => OPEN_V.has(x.n));
@@ -384,8 +478,8 @@
 
   function yesNo(raw) {
     const t = norm(raw);
-    if (/\b(hayir|iptal|vazgec|olmaz|yapma|istemiyorum|dur)\b/.test(t)) return false;
-    if (/\b(evet|tamam|olur|onay|onayliyorum|onayla|gonder|ara|yolla|aynen|dogru|peki)\b/.test(t)) return true;
+    if (/\b(hayir|yok|iptal|vazgec\w*|olmaz|olmasin|yapma|gonderme|yollama|arama|atma|istemiyorum|istemem|dur|yanlis|degil|bosver|bos ver)\b/.test(t)) return false;
+    if (/\b(evet|evt|he|hee|hi hi|tamam|tamamdir|olur|olsun|onay|onayliyorum|onayla|gonder|gonderebilirsin|ara|arayabilirsin|yolla|at|yap|aynen|dogru|peki|tabii?|tabiki|elbette|kesinlikle|gidelim|baslat|ac|ok|okey)\b/.test(t)) return true;
     return null;
   }
 
@@ -427,13 +521,14 @@
   /* Yapay zekaya sormadan çalıştırılacak kadar kesin mi? Uzun cümlelerde kelime kalıbı yanıltabilir. */
   function certain(c, text) {
     if (c.type === 'unknown' || c.type === 'none') return false;
-    const n = toks(text).length;
-    if (c.type === 'sms' || c.type === 'goto' || c.type === 'saveplace' || c.type === 'agent') return n <= 25;
+    const n = polite(strip(toks(text))).length;
+    if (c.type === 'sms' && !c.name) return n <= 6;
+    if (c.type === 'sms' || c.type === 'goto' || c.type === 'saveplace' || c.type === 'agent') return n <= 40;
     if (c.type === 'call' || c.type === 'open') return n <= 5;
     return n <= 9;
   }
 
-  const U = { available: false, active: false, norm, parse, yesNo, matchNames, pickBest, numWord, distWords, repair, understand, instant, certain, category, cleanDest: (s) => cleanDest(toks(s), /['’](?:y?[ae]|n[ae])$/i.test(s)) };
+  const U = { available: false, active: false, norm, parse, yesNo, matchNames, pickBest, nameLen, cleanText: (s) => cleanText(toks(s)), numWord, distWords, repair, understand, instant, certain, category, cleanDest: (s) => cleanDest(toks(s), /['’](?:y?[ae]|n[ae])$/i.test(s)) };
   root.UmayCmd = U;
   if (typeof module !== 'undefined' && module.exports) module.exports = U;
 })(typeof window !== 'undefined' ? window : globalThis);
