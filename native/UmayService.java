@@ -11,10 +11,14 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
+import android.hardware.GeomagneticField;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -48,7 +52,6 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -56,6 +59,7 @@ import java.util.Map;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Ekran kapalıyken de çalışan algılama servisi: kamera (CameraX) + YOLOX (ONNX Runtime) + Android Türkçe sesi. */
 public class UmayService extends LifecycleService {
@@ -67,19 +71,26 @@ public class UmayService extends LifecycleService {
     static volatile int ms = 0;
     static volatile float fps = 0;
     static volatile boolean muted = false;
+    /** Tehdit modu: yalnızca açıkken nesne ve engel uyarısı söylenir. */
+    static volatile boolean alerts = false;
+    private static volatile long mutedUntil = 0;
+    static boolean isMuted() { return muted && System.currentTimeMillis() < mutedUntil; }     // arayüz çökerse servis sonsuza dek sessiz kalmasın
     static UmayService inst = null;
 
     private static final String CH = "umay_service";
     private static final int NOTIF_ID = 4711;
     private static final double NEAR = 0.5;
 
-    private ExecutorService camExec, workExec;
+    private ExecutorService camExec, workExec, detExec, navExec;
+    private final AtomicBoolean detBusy = new AtomicBoolean(false);
+    private byte[] detBuf = null;
     private ProcessCameraProvider provider;
     private UmayDetector detector;
     private UmaySpeaker speaker;
     private UmayDepth depth;
     private long lastDepthAt = 0, lastDepthSayAt = 0;
     private int depthHits = 0;
+    private volatile String lastDepthText = "";
     static volatile String depthInfo = "";
     private final Handler mainH = new Handler(Looper.getMainLooper());
     private SensorManager sensM;
@@ -122,6 +133,8 @@ public class UmayService extends LifecycleService {
         inst = this;
         camExec = Executors.newSingleThreadExecutor();
         workExec = Executors.newSingleThreadExecutor();
+        detExec = Executors.newSingleThreadExecutor();
+        navExec = Executors.newSingleThreadExecutor();
     }
 
     @Override
@@ -145,13 +158,7 @@ public class UmayService extends LifecycleService {
             vibrate = intent.getBooleanExtra("vibrate", true);
         }
         try {
-            Notification n = buildNotification();
-            if (Build.VERSION.SDK_INT >= 30) {
-                int ft = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
-                if (UmaySos.hasLoc(this)) ft |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
-                startForeground(NOTIF_ID, n, ft);
-            }
-            else startForeground(NOTIF_ID, n);
+            promote();
         } catch (Exception e) {
             err = "Servis başlatılamadı: " + e.getMessage();
             stopSelf();
@@ -160,6 +167,7 @@ public class UmayService extends LifecycleService {
         if (running) return START_NOT_STICKY;
         running = true;
         stopped = false;
+        alerts = false;
         err = "";
         say = "";
         info = "yükleniyor";
@@ -189,6 +197,16 @@ public class UmayService extends LifecycleService {
         return START_NOT_STICKY;
     }
 
+    /** Ön plan servisi olur; konum izni sonradan verildiyse yeniden çağrılınca konum türünü de ekler. */
+    private void promote() {
+        Notification n = buildNotification();
+        if (Build.VERSION.SDK_INT >= 30) {
+            int ft = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+            if (UmaySos.hasLoc(this)) ft |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+            startForeground(NOTIF_ID, n, ft);
+        } else startForeground(NOTIF_ID, n);
+    }
+
     private Notification buildNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && nm != null) {
@@ -206,7 +224,7 @@ public class UmayService extends LifecycleService {
         PendingIntent talkPi = PendingIntent.getActivity(this, 2, talkI, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new NotificationCompat.Builder(this, CH)
             .setContentTitle("UMAY çalışıyor")
-            .setContentText("Çevrenizi izliyor, ekran kapalıyken de uyarır.")
+            .setContentText("Dinlemeye hazır. Ekran kapalıyken de çalışır.")
             .setSmallIcon(getApplicationInfo().icon)
             .setOngoing(true)
             .setContentIntent(pi)
@@ -260,6 +278,17 @@ public class UmayService extends LifecycleService {
                 if (k > 0) clipMap.put(ln.substring(0, k), ln.substring(k + 1).trim());
             }
         } catch (Exception e) { }
+    }
+
+    /** Hazır doğal kayıt varsa onu, yoksa telefonun sesini kullanır. force: kullanıcı konuşurken bile söylenir (yalnızca acil durum). */
+    private boolean sayAll(List<String> texts, boolean urgent, boolean force) {
+        if (!force && isMuted()) return false;
+        if (speakClips(texts, urgent)) { if (!force && isMuted()) { hush(); return false; } return true; }
+        StringBuilder sb = new StringBuilder();
+        for (String t : texts) { if (sb.length() > 0) sb.append(sb.charAt(sb.length() - 1) == '.' ? " " : ". "); sb.append(t); }
+        boolean ok = speakNow(sb.toString(), urgent);
+        if (ok && !force && isMuted()) { hush(); return false; }
+        return ok;
     }
 
     private boolean speakClips(List<String> texts, boolean urgent) {
@@ -344,10 +373,6 @@ public class UmayService extends LifecycleService {
         }
     }
 
-    private void speakReady() {
-        if (!speakClips(Arrays.asList("UMAY hazır"), false)) speakNow("UMAY hazır", false);
-    }
-
     private boolean speakNow(String text, boolean urgent) {
         if (!ttsReady || tts == null) return false;
         synchronized (clipLock) { stopClipsLocked(); }
@@ -366,19 +391,38 @@ public class UmayService extends LifecycleService {
         }
     }
 
+    boolean speakingNow() { return isSpeaking(); }
+
     private boolean isSpeaking() {
         if (speaking && nowMs() > speakUntil) { speaking = false; speakingUrgent = false; }
         return speaking;
     }
 
-    void onMute(boolean m) {
+    /** Kullanıcı konuşurken servis susar. Süre 90 sn'dir; arayüz konuşma sürdükçe yeniler. */
+    static void setMuted(boolean m) {
+        boolean was = isMuted();
+        mutedUntil = System.currentTimeMillis() + 90000;
         muted = m;
-        if (m) {
-            try { if (tts != null) tts.stop(); } catch (Exception e) { }
-            synchronized (clipLock) { stopClipsLocked(); }
-            speaking = false;
-            speakingUrgent = false;
-        }
+        UmayService s = inst;
+        if (s == null) return;
+        if (m && !was && !s.sosPending) s.hush();
+        if (!m && s.speaker != null) s.speaker.touch(nowMs());          // komut biter bitmez söze girme
+    }
+
+    private void hush() {
+        try { if (tts != null) tts.stop(); } catch (Exception e) { }
+        synchronized (clipLock) { stopClipsLocked(); }
+        speaking = false;
+        speakingUrgent = false;
+    }
+
+    /** Tehdit modunu açar/kapatır. Açılınca o an görünen nesneler yeniden söylenir. */
+    void setAlerts(final boolean on) {
+        alerts = on;
+        if (on && detExec != null) detExec.execute(new Runnable() {
+            @Override public void run() { if (speaker != null) speaker.tracks.clear(); depthHits = 0; lastDepthText = ""; }
+        });
+        else if (!on && !isMuted()) hush();
     }
 
     private String readAsset(String path) throws Exception {
@@ -453,7 +497,6 @@ public class UmayService extends LifecycleService {
                         });
                         provider.bindToLifecycle(UmayService.this, CameraSelector.DEFAULT_BACK_CAMERA, analysis);
                         info = "çalışıyor";
-                        speakReady();
                     } catch (Throwable e) {
                         err = "Kamera açılamadı: " + e;
                         info = "hata";
@@ -473,39 +516,66 @@ public class UmayService extends LifecycleService {
         stopSelf();
     }
 
+    /* ---------- ekrandaki canlı görüntü (yalnızca arayüz isterken üretilir) ---------- */
+    static volatile long previewWant = 0;
+    static volatile byte[] previewJpeg = null;
+    static volatile int previewSeq = 0;
+    static volatile String previewBoxes = "[]";
+    private long lastPreview = 0;
+
     private void onFrame(ImageProxy image) throws Exception {
-        long now = System.currentTimeMillis();
-        if (stopped || detector == null || speaker == null) return;
-        if (wantSnap) {
+        final long now = System.currentTimeMillis();
+        if (stopped) return;
+        boolean ui = now - previewWant < 1500, prev = ui && now - lastPreview >= 80;
+        boolean need = (alerts && !isMuted()) || ui;                    // kimse bakmıyor ve tehdit modu kapalıysa model çalışmaz (pil)
+        boolean det = need && detector != null && speaker != null && now - lastFrameAt >= 1000L / fpsLimit && detBusy.compareAndSet(false, true);
+        if (!wantSnap && !prev && !det) return;
+        final ImageProxy.PlaneProxy p = image.getPlanes()[0];
+        final int rs = p.getRowStride(), ps = p.getPixelStride(), w = image.getWidth(), h = image.getHeight(), rot = image.getImageInfo().getRotationDegrees();
+        byte[] data;
+        try {
+            ByteBuffer buf = p.getBuffer();
+            int len = buf.remaining();
+            if (det) { if (detBuf == null || detBuf.length != len) detBuf = new byte[len]; data = detBuf; } else data = new byte[len];
+            buf.get(data);
+        } catch (RuntimeException e) { if (det) detBusy.set(false); throw e; }
+        if (det) {
+            lastFrameAt = now;
+            final byte[] d = data;
             try {
-                ImageProxy.PlaneProxy sp = image.getPlanes()[0];
-                ByteBuffer sb = sp.getBuffer();
-                byte[] sd = new byte[sb.remaining()];
-                sb.get(sd);
-                makeSnap(sd, sp.getRowStride(), sp.getPixelStride(), image.getWidth(), image.getHeight(), image.getImageInfo().getRotationDegrees());
-            } catch (Throwable e) { snapJpeg = new byte[0]; }
+                detExec.execute(new Runnable() {
+                    @Override public void run() {
+                        try { infer(d, rs, ps, w, h, rot); }
+                        catch (Throwable e) { err = "Algılama hatası: " + e; }
+                        finally { detBusy.set(false); }
+                    }
+                });
+            } catch (RuntimeException e) { detBusy.set(false); }
+        }
+        if (wantSnap) {
+            try { makeSnap(data, rs, ps, w, h, rot); } catch (Throwable e) { snapJpeg = new byte[0]; }
             wantSnap = false;
         }
-        if (now - lastFrameAt < 1000L / fpsLimit) return;
-        lastFrameAt = now;
-        long t0 = System.nanoTime();
-        ImageProxy.PlaneProxy p = image.getPlanes()[0];
-        ByteBuffer buf = p.getBuffer();
-        byte[] data = new byte[buf.remaining()];
-        buf.get(data);
+        if (prev) {
+            lastPreview = now;
+            previewJpeg = small(data, rs, ps, w, h, rot);
+            previewSeq++;
+        }
+    }
+
+    private void infer(byte[] data, int rs, int ps, int w, int h, int rot) throws Exception {
+        long now = System.currentTimeMillis(), t0 = System.nanoTime();
         int[] dims = new int[2];
         List<UmaySpeaker.Det> dets;
         synchronized (detLock) {                       // servis kapanırken model, çalışan bir çıkarım bitmeden kapatılmasın
             if (stopped || detector == null) return;
-            dets = detector.detect(data, p.getRowStride(), p.getPixelStride(), image.getWidth(), image.getHeight(),
-                image.getImageInfo().getRotationDegrees(), thr, dims);
+            dets = detector.detect(data, rs, ps, w, h, rot, thr, dims);
         }
-        if (depth != null && now - lastDepthAt >= 450) {
+        boxes(dets, dims[0], dims[1]);
+        if (depth != null && alerts && !isMuted() && now - lastDepthAt >= 450) {
             lastDepthAt = now;
             try {
-                synchronized (detLock) {
-                    if (!stopped && depth != null) depth.analyze(data, p.getRowStride(), p.getPixelStride(), image.getWidth(), image.getHeight(), image.getImageInfo().getRotationDegrees());
-                }
+                synchronized (detLock) { if (!stopped && depth != null) depth.analyze(data, rs, ps, w, h, rot); }
                 depthAdvice();
             } catch (Throwable e) { depthInfo = "derinlik hata: " + e.getClass().getSimpleName(); depth = null; }
         }
@@ -517,14 +587,55 @@ public class UmayService extends LifecycleService {
         handle(dets, dims[0], dims[1]);
     }
 
+    private void boxes(List<UmaySpeaker.Det> dets, int fw, int fh) {
+        try {
+            JSONArray a = new JSONArray();
+            for (UmaySpeaker.Det d : dets) {
+                if (d.cls < 0 || d.cls >= classes.length || !classes[d.cls].say) continue;
+                JSONObject o = new JSONObject();
+                o.put("x", d.x1 / fw); o.put("y", d.y1 / fh); o.put("w", (d.x2 - d.x1) / fw); o.put("h", (d.y2 - d.y1) / fh);
+                o.put("n", classes[d.cls].tr); o.put("s", Math.round(d.score * 100));
+                o.put("near", UmaySpeaker.nearness(d, fw, fh) >= NEAR);
+                a.put(o);
+            }
+            previewBoxes = a.toString();
+        } catch (Exception e) { previewBoxes = "[]"; }
+    }
+
+    /** Dik duran, 360 piksel genişliğinde küçük JPEG. */
+    private byte[] small(byte[] d, int rowStride, int pix, int srcW, int srcH, int rot) {
+        boolean swap = (rot % 180) != 0;
+        int W = swap ? srcH : srcW, H = swap ? srcW : srcH, ow = Math.min(360, W), oh = Math.round(H * (float) ow / W);
+        int[] px = new int[ow * oh];
+        for (int y = 0; y < oh; y++) {
+            int v = Math.min(H - 1, y * H / oh);
+            for (int x = 0; x < ow; x++) {
+                int u = Math.min(W - 1, x * W / ow), sx, sy;
+                switch (rot) {
+                    case 90: sx = v; sy = srcH - 1 - u; break;
+                    case 180: sx = srcW - 1 - u; sy = srcH - 1 - v; break;
+                    case 270: sx = srcW - 1 - v; sy = u; break;
+                    default: sx = u; sy = v;
+                }
+                int o = sy * rowStride + sx * pix;
+                px[y * ow + x] = 0xff000000 | ((d[o] & 0xff) << 16) | ((d[o + 1] & 0xff) << 8) | (d[o + 2] & 0xff);
+            }
+        }
+        Bitmap b = Bitmap.createBitmap(px, ow, oh, Bitmap.Config.ARGB_8888);
+        ByteArrayOutputStream bo = new ByteArrayOutputStream(32768);
+        b.compress(Bitmap.CompressFormat.JPEG, 62, bo);
+        b.recycle();
+        return bo.toByteArray();
+    }
+
     private void handle(List<UmaySpeaker.Det> dets, int fw, int fh) {
-        if (muted) return;
+        if (!alerts || isMuted()) return;
         double now = nowMs();
         List<UmaySpeaker.Cand> cands = UmaySpeaker.candidates(dets, classes, fw, fh, NEAR);
         speaker.repeatMs = repSec * 1000;
         List<UmaySpeaker.Cand> ready = speaker.update(cands, now);
         if (ready.isEmpty()) {
-            if (cands.isEmpty() && !isSpeaking()) say = "Dinleniyor…";
+            if (cands.isEmpty() && !isSpeaking()) say = "Yol açık görünüyor";
             return;
         }
         boolean urgent = ready.get(0).urgent;
@@ -541,7 +652,7 @@ public class UmayService extends LifecycleService {
         for (int i = 0; i < cnt; i++) list.add(UmaySpeaker.phrase(ready.get(i)));
         String adv = sideAdvice(ready.get(0), cands);
         if (adv != null) { list.add(adv); text = text + ". " + adv; say = text; }
-        if (speakClips(list, urgent) || speakNow(text, urgent)) {
+        if (sayAll(list, urgent, false)) {
             for (int i = 0; i < cnt; i++) speaker.markSaid(ready.get(i), now);
             if (urgent && vibrate) buzz();
         }
@@ -564,7 +675,7 @@ public class UmayService extends LifecycleService {
 
     /** Derinlikten yön önerisi: önde yakın engel/duvar varsa hangi taraf açık söyler. */
     private void depthAdvice() {
-        if (muted || depth == null || depth.lastMs <= 0) return;
+        if (!alerts || isMuted() || depth == null || depth.lastMs <= 0) return;
         float l = depth.lane[0], c = depth.lane[1], r = depth.lane[2];
         final float NEARD = 0.80f, FAR = 0.60f;
         boolean blocked = c >= NEARD || depth.wall;
@@ -579,10 +690,12 @@ public class UmayService extends LifecycleService {
         if (side < FAR) text = (l < r ? "Sol" : "Sağ") + " tarafınız daha açık, o yöne kayın.";
         else text = depth.wall ? "Önünüzde duvar olabilir, durun." : "Önünüzde engel var, durun.";
         if (urgent && side >= FAR) text = "Durun, önünüz kapalı.";
+        if (text.equals(lastDepthText) && now - lastDepthSayAt < 9000) return;        // aynı cümleyi art arda tekrarlama
+        lastDepthText = text;
         lastDepthSayAt = now;
         say = text;
         List<String> one = new ArrayList<String>(); one.add(text);
-        if (speakClips(one, urgent) || speakNow(text, urgent)) { if (urgent && vibrate) buzz(); }
+        if (sayAll(one, urgent, false)) { if (urgent && vibrate) buzz(); }
     }
 
     /* ---------- acil durum (sallama), düşme algılama, pil uyarısı, konum paylaşımı ---------- */
@@ -625,8 +738,8 @@ public class UmayService extends LifecycleService {
                     boolean ch = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL;
                     int pct = scale > 0 ? level * 100 / scale : level;
                     if (ch || pct > 20) { bat15 = false; bat5 = false; return; }
-                    if (pct <= 5 && !bat5) { bat5 = true; bat15 = true; speakInfo("Pil yüzde beş. Hemen şarj edin."); }
-                    else if (pct <= 15 && !bat15) { bat15 = true; speakInfo("Pil yüzde on beş. Şarja takmanız önerilir."); }
+                    if (pct <= 5 && !bat5) { bat5 = true; bat15 = true; speakLater("Pil yüzde beş. Hemen şarj edin."); }
+                    else if (pct <= 15 && !bat15) { bat15 = true; speakLater("Pil yüzde on beş. Şarja takmanız önerilir."); }
                 }
             };
             registerReceiver(batR, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -660,7 +773,14 @@ public class UmayService extends LifecycleService {
     private void speakInfo(String text) {
         say = text;
         List<String> one = new ArrayList<String>(); one.add(text);
-        if (!speakClips(one, true)) speakNow(text, true);
+        sayAll(one, true, true);
+    }
+
+    /** Pil uyarısı gibi bekleyebilecek bilgiler: kullanıcı konuşuyorsa sonra söylenir. */
+    private void speakLater(final String text) {
+        if (stopped) return;
+        if (isMuted() || isSpeaking()) { mainH.postDelayed(new Runnable() { @Override public void run() { speakLater(text); } }, 3000); return; }
+        speakInfo(text);
     }
 
     private void startSosCountdown(String prompt, long delayMs, boolean fall) {
@@ -741,6 +861,130 @@ public class UmayService extends LifecycleService {
         shareRun = null; shareUntil = 0;
     }
 
+    /* ---------- adım adım yürüyüş navigasyonu ---------- */
+    private volatile UmayNav nav = null;
+    private UmayRoute.Place navTo = null;
+    private LocationListener navL;
+    private SensorEventListener navS;
+    private volatile double camHeading = Double.NaN;
+    private volatile float navAcc = -1;
+    private volatile long navFixAt = 0;
+    private long gpsAt = 0;
+    private double decl = 0;
+    private boolean declSet = false;
+
+    /** Rota hazırsa rehberliği başlatır. Ana iş parçacığında çağrılmalı. */
+    void navStart(UmayNav.Route r, UmayRoute.Place to) {
+        navStop();
+        navTo = to;
+        nav = new UmayNav(r);
+        navFixAt = 0; navAcc = -1; gpsAt = 0;
+        try { promote(); } catch (Exception e) { }
+        final LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        navL = new LocationListener() {
+            @Override public void onLocationChanged(Location l) { navFix(l); }
+            @Override public void onStatusChanged(String s, int i, android.os.Bundle b) { }
+            @Override public void onProviderEnabled(String s) { }
+            @Override public void onProviderDisabled(String s) { }
+        };
+        try {
+            for (String pr : new String[] { LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER })
+                if (lm.getAllProviders().contains(pr)) lm.requestLocationUpdates(pr, 1000, 0, navL, Looper.getMainLooper());
+        } catch (SecurityException e) { err = "Konum izni yok"; }
+        Sensor rv = sensM == null ? null : sensM.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        if (rv != null) {
+            navS = new SensorEventListener() {
+                final float[] m = new float[9], q = new float[9], o = new float[3];
+                @Override public void onSensorChanged(SensorEvent e) {
+                    SensorManager.getRotationMatrixFromVector(m, e.values);
+                    if (Math.abs(m[8]) > 0.8) { camHeading = Double.NaN; return; }          // telefon yatay: kameranın yönü anlamsız
+                    SensorManager.remapCoordinateSystem(m, SensorManager.AXIS_X, SensorManager.AXIS_Z, q);
+                    SensorManager.getOrientation(q, o);
+                    camHeading = (Math.toDegrees(o[0]) + decl + 720) % 360;
+                }
+                @Override public void onAccuracyChanged(Sensor s, int a) { }
+            };
+            sensM.registerListener(navS, rv, SensorManager.SENSOR_DELAY_UI);
+        }
+    }
+
+    void navStop() {
+        nav = null; navTo = null;
+        try { if (navL != null) ((LocationManager) getSystemService(Context.LOCATION_SERVICE)).removeUpdates(navL); } catch (Exception e) { }
+        try { if (navS != null && sensM != null) sensM.unregisterListener(navS); } catch (Exception e) { }
+        navL = null; navS = null; camHeading = Double.NaN; declSet = false;
+    }
+
+    private void navFix(final Location l) {
+        final UmayNav n = nav;
+        if (n == null || stopped) return;
+        long now = System.currentTimeMillis();
+        if (LocationManager.GPS_PROVIDER.equals(l.getProvider())) gpsAt = now;
+        else if (now - gpsAt < 10000) return;                               // GPS varken ağ konumuyla zıplama
+        if (!declSet) { declSet = true; decl = new GeomagneticField((float) l.getLatitude(), (float) l.getLongitude(), (float) l.getAltitude(), now).getDeclination(); }
+        navAcc = l.hasAccuracy() ? l.getAccuracy() : 25;
+        navFixAt = now;
+        double hd = l.hasSpeed() && l.getSpeed() > 0.9 && l.hasBearing() ? l.getBearing() : camHeading;
+        UmayNav.Out o = n.update(l.getLatitude(), l.getLongitude(), navAcc, now, hd);
+        if (o == null) return;
+        if ("reroute".equals(o.kind)) { reroute(n, o, l); return; }
+        if (isMuted() || (isSpeaking() && !(o.urgent && !speakingUrgent))) return;      // sonraki konumda güncel haliyle yeniden denenir
+        if (!sayAll(o.texts, o.urgent, false)) return;
+        say = join(o.texts);
+        n.said(o, now);
+        if (o.urgent && vibrate) buzz();
+        if ("arrive".equals(o.kind)) navStop();
+    }
+
+    private static String join(List<String> l) {
+        StringBuilder sb = new StringBuilder();
+        for (String t : l) { if (sb.length() > 0) sb.append(' '); sb.append(t); }
+        return sb.toString();
+    }
+
+    private void reroute(final UmayNav n, UmayNav.Out o, final Location l) {
+        final UmayRoute.Place to = navTo;
+        if (to == null) return;
+        n.said(o, System.currentTimeMillis());
+        sayAll(o.texts, false, false);
+        say = join(o.texts);
+        navExec.execute(new Runnable() {
+            @Override public void run() {
+                UmayNav.Route r = null;
+                try { r = UmayRoute.walk(l.getLatitude(), l.getLongitude(), to.lat, to.lon); } catch (Exception e) { }
+                final UmayNav.Route rr = r;
+                mainH.post(new Runnable() {
+                    @Override public void run() {
+                        if (nav != n) return;                              // bu arada kapatıldı ya da değişti
+                        if (rr != null) nav = new UmayNav(rr);
+                        else { n.rerouteFailed(); List<String> t = new ArrayList<String>(); t.add("Yeni yol bulamadım, geldiğiniz yöne dönün."); sayAll(t, false, false); }
+                    }
+                });
+            }
+        });
+    }
+
+    /** Arayüz için durum; navigasyon kapalıysa null. */
+    static JSONObject navStatus() {
+        UmayService s = inst;
+        UmayNav n = s == null ? null : s.nav;
+        if (n == null) return null;
+        try {
+            JSONObject o = new JSONObject();
+            UmayRoute.Place t = s.navTo;
+            o.put("name", t == null ? "" : t.name);
+            o.put("remain", Math.round(n.remain)); o.put("toNext", Math.round(Math.max(0, n.toNext))); o.put("total", Math.round(n.r.total));
+            o.put("eta", Math.round(n.remain / 1.1)); o.put("mod", n.nextMod()); o.put("action", n.nextAction()); o.put("street", n.nextStreet());
+            o.put("acc", s.navFixAt == 0 ? -1 : Math.round(s.navAcc)); o.put("fixAge", s.navFixAt == 0 ? -1 : System.currentTimeMillis() - s.navFixAt);
+            return o;
+        } catch (Exception e) { return null; }
+    }
+    static List<String> navSummary() {
+        UmayService s = inst;
+        UmayNav n = s == null ? null : s.nav;
+        return n == null ? null : n.summary();
+    }
+
     boolean sharing() { return shareRun != null && System.currentTimeMillis() < shareUntil; }
 
     /** Çalışırken ayar değişikliği (sesle "daha yavaş konuş" vb.). */
@@ -786,6 +1030,9 @@ public class UmayService extends LifecycleService {
         stopped = true;
         running = false;
         info = "durdu";
+        alerts = false;
+        previewJpeg = null;
+        navStop();
         try { if (sensM != null && shakeL != null) sensM.unregisterListener(shakeL); } catch (Throwable e) { }
         try { if (batR != null) unregisterReceiver(batR); } catch (Throwable e) { }
         if (sosRun != null) mainH.removeCallbacks(sosRun);
@@ -803,6 +1050,8 @@ public class UmayService extends LifecycleService {
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { }
         if (camExec != null) camExec.shutdown();
         if (workExec != null) workExec.shutdown();
+        if (detExec != null) detExec.shutdown();
+        if (navExec != null) navExec.shutdown();
         super.onDestroy();
     }
 

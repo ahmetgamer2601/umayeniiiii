@@ -346,9 +346,6 @@ Dikkat, sağınızda kapı, yakın|0615d17e6c.ogg
 önünüzde kapı|b8da890086.ogg
 Dikkat, önünüzde yakın kapı|dab00b66d0.ogg
 Dikkat, önünüzde kapı, yakın|38464eb367.ogg
-UMAY hazır|4c45856639.ogg
-Sol tarafınız daha açık, o yöne kayın.|ce43cf6051.ogg
-Sağ tarafınız daha açık, o yöne kayın.|057dce47e4.ogg
 Önünüzde duvar olabilir, durun.|2f1c0a2cc2.ogg
 Önünüzde engel var, durun.|51bc678931.ogg
 Durun, önünüz kapalı.|3d70150a48.ogg
@@ -367,11 +364,8 @@ Düşme algılandı. İyiyseniz telefonu sallayın ya da bildirime dokunun. On b
 Sizi duyamadım. Tekrar söyler misiniz?|7e1903b636.ogg
 Rehberinize erişemedim ya da rehber boş. Rehber iznini kontrol edin.|f9985b0d59.ogg
 Tamam.|b777bb36b6.ogg
-Şunları yapabilirim: yeni mesajlarınızı okuyabilir, konumunuzu yakınınızla paylaşabilir, kameraya bakıp önünüzde ne olduğunu, parayı, rengi ya da yazıyı söyleyebilir, birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.|ed669df0c3.ogg
 Merhaba, size nasıl yardımcı olabilirim?|bc0bcf4852.ogg
 Rica ederim.|aea77b1a95.ogg
-Ben UMAY, görme engelliler için yön bulma asistanıyım.|b1690f4a84.ogg
-İyiyim, teşekkür ederim. Size nasıl yardımcı olabilirim?|497cb4580d.ogg
 Saat kaça kurayım?|491385632c.ogg
 Saati anlayamadım.|fb9dede5ea.ogg
 Uygulamayı bulamadım.|87a213bbad.ogg
@@ -392,9 +386,7 @@ Diğer uygulamaları kullanmam için UMAY Sesli Yönetim erişilebilirlik izni g
 Ayarlar açılıyor. UMAY Sesli Yönetim'i bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin. Sonra UMAY'a dönüp isteğinizi tekrar söyleyin.|624a6b8d26.ogg
 Tamam, başlıyorum.|4cc674430a.ogg
 Kameraya bakmam için internet gerekiyor.|e87356776e.ogg
-Kamera şu an kapalı. Önce Başlat düğmesine basın.|65d238db7d.ogg
 Görüntüyü yorumlayamadım. Tekrar dener misiniz?|f05b3c4726.ogg
-Konum paylaşımı için önce Başlat düğmesine basın.|5f5e6bf136.ogg
 Önce konumunuzun gideceği bir yakınınızı belirleyelim.|26a9fef760.ogg
 Konum paylaşımı başlatılamadı.|b02519b390.ogg
 Konum paylaşımı başladı. Durdurmak için paylaşımı durdur deyin.|56a7cf0e68.ogg
@@ -408,7 +400,6 @@ Ayarlar açılıyor. UMAY'ı bulun, açın ve izin verin. Android uyarı göster
 Yeni mesajınız yok.|af63fc1548.ogg
 Yürüyüş modu kapatıldı.|4cd0259cd0.ogg
 Yürüyüş modu zaten açık.|ba3c4aa02d.ogg
-Yürüyüş modu için önce Başlat düğmesine basın.|89841608fd.ogg
 Yürüyüş modu için internet gerekiyor.|d72bdf5c21.ogg
 Yürüyüş modu açık. Önemli bir şey görürsem kısaca söyleyeceğim. Kapatmak için yürüyüş modunu kapat deyin.|4a702f5888.ogg
 Konum izni gerekiyor.|17669f4a47.ogg
@@ -427,11 +418,308 @@ Neyi çevireyim?|53e85afda0.ogg
 Çeviremedim.|586b6d5be7.ogg
 Bu komutu anlayamadım. Örneğin: Ahmet'i ara, anneme mesaj gönder, saat kaç.|e143cc3627.ogg
 Yürüyüş modu süresi doldu.|7316377316.ogg
-UMAY'a hoş geldiniz. Ben görme engelliler için yön bulma asistanıyım. Şimdi kısa bir tanıtım yapacağım. Dilediğiniz an iptal diyerek çıkabilirsiniz.|c154be448c.ogg
-Önce izinler gerekiyor: kamera, mikrofon, rehber, konum ve mesaj. Telefon sizden izin isteyecek. Her soruya İzin ver deyin ya da yanınızdaki birinden yardım isteyin.|a96dc3872b.ogg
-Bana şunları söyleyebilirsiniz: Ahmet'i ara. Anneme mesaj gönder. WhatsApp'tan mesaj at. Saat kaç. Alarm kur. Neredeyim. Yol tarifi. Ya da sohbet edebiliriz.|fd523c7653.ogg
 Acil durumda haber verilecek bir kişi belirlemek ister misiniz?|32cd9e00fe.ogg
-Diğer uygulamaları sesle yönetmem için erişilebilirlik izni vermek ister misiniz?|6d3eb76bbe.ogg
-Ayarlar açılıyor. UMAY Sesli Yönetim'i bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin.|2d3a05deba.ogg
-Tanıtım bitti. Başlat düğmesiyle çevre algılamayı açarsınız. Konuş düğmesiyle bana komut verirsiniz. Acil durumda telefonu güçlüce sallayın ya da yardım çağır deyin. İyi yolculuklar.|25bec9bcc0.ogg
-Gönderilemedi.|422aea27a5.ogg
+Hemen yardımcı olayım.|cacc71e528.ogg
+Hmm, tabii ki, hemen bakıyorum.|ec95323fb0.ogg
+Tabii, bir saniye.|ff3e241215.ogg
+Hmm, bir düşüneyim.|688175780b.ogg
+Anladım, hemen bakıyorum.|4a3899792a.ogg
+Hemen bakıyorum.|58defea860.ogg
+Tabii ki, hemen ilgileniyorum.|e3c785db8d.ogg
+Tabii, kameradan bakıyorum.|82bdb46355.ogg
+Bir saniye, inceliyorum.|ed749b6eea.ogg
+Hemen okuyorum.|a297553640.ogg
+Hmm, bakalım ne varmış.|6f9f6f14b6.ogg
+Tabii, yazıya bakıyorum.|f8dbc99a34.ogg
+Hemen arıyorum, bir saniye.|dd2e7906aa.ogg
+Tabii ki, hemen konumunu buluyorum.|f7e018ad83.ogg
+Tabii, en doğru yeri buluyorum.|184183f6e5.ogg
+Harika, yolunuzu çiziyorum.|0fe6749fb3.ogg
+Tamam, rotanızı hazırlıyorum.|8d6c901cf3.ogg
+Biraz daha sürecek, hâlâ bakıyorum.|a7b8ec0849.ogg
+Az kaldı, bekletiyorum kusura bakmayın.|590d2eb849.ogg
+Merhaba, ben UMAY. Ortadaki büyük düğmeye dokunun, sizi dinleyeyim.|c52de4ff38.ogg
+Kameranızla çevrenizi görür, gördüklerimi size doğal bir sesle anlatırım.|b3c6937e65.ogg
+Merhaba, ben UMAY. Görme engelli bireyler için geliştirilmiş, yapay zeka destekli bir yol arkadaşıyım.|5ca73ff58b.ogg
+Umay, tehdit modunu aç derseniz, önünüzdeki insanları, araçları, merdivenleri ve engelleri anında haber veririm.|3690404c49.ogg
+Tabelaları okur, paraları tanır, önünüzde ne olduğunu tarif ederim.|2c3484d7c7.ogg
+Bir yere gitmek istediğinizde adını söylemeniz yeterli. Kaç metre kaldığını ve tam nerede döneceğinizi adım adım söylerim.|dfd0a36175.ogg
+Birini arayabilir, mesaj gönderebilir, alarm kurabilirim. Acil bir durumda yakınınıza konumunuzu iletirim.|e47b3967e0.ogg
+Harikayım, sizinle konuşmak güzel. Bugün ne yapalım?|fd9a87b293.ogg
+Çok iyiyim, teşekkür ederim. Siz nasılsınız? Size nasıl yardımcı olabilirim?|1e89de11ee.ogg
+Merhaba, sizi dinliyorum.|9e363608e8.ogg
+Siz konuşurken ben susar, sadece sizi dinlerim. Ortadaki büyük düğmeye dokunun ve konuşmaya başlayın.|acd6f36b4a.ogg
+Buyurun, sizi dinliyorum.|5335b334b3.ogg
+Ne demek, her zaman buradayım.|1b75278001.ogg
+Rica ederim, yardımcı olabildiysem ne mutlu bana.|3f1dd445d6.ogg
+Sizi dinliyorum ve çevrenize bakmaya hazır bekliyorum.|c126f8f767.ogg
+Beni, görme engelli bireylerin hayatını kolaylaştırmak isteyen bir ekip geliştirdi.|ae4e01366a.ogg
+Ben UMAY. Çevrenizi görüp size anlatan, yolunuzu tarif eden sesli yol arkadaşınızım.|ac3bd123ee.ogg
+Çok teşekkür ederim, bunu duymak beni mutlu etti.|e86ca1d962.ogg
+Ne kadar naziksiniz, ben de sizinle olmayı seviyorum.|10cddd9107.ogg
+Buradayım ve sizi duyuyorum. Buyurun.|1694636f58.ogg
+Navigasyona sormuşlar, en sevdiğin yemek ne diye. Dönerim demiş.|2cf74e938f.ogg
+Baston telefona demiş ki, sen konuş ben yolu bulurum. Telefon da demiş ki, şarjım bitince görüşürüz.|740210b0cd.ogg
+Umay, Türk mitolojisinde insanları koruyup kollayan iyiliğin adıdır. Ben de sizi korumak için buradayım.|e648898d0e.ogg
+Ben bir yapay zekayım, ama size gerçekten yardımcı olmak için buradayım.|3d93671b6a.ogg
+Evet ya da hayır der misiniz?|d37aa06268.ogg
+Merak etmeyin, yanınızdayım. Neredeyim derseniz bulunduğunuz yeri söylerim, yardım çağır derseniz yakınınıza haber veririm.|0d4d670766.ogg
+Kamerayı açamadım. Kamera iznini kontrol edin.|de9a2c4d61.ogg
+Bu yeri bulamadım.|489e091621.ogg
+Evinizin yeri kayıtlı değil. Evdeyken, burayı ev olarak kaydet deyin.|f9d57876be.ogg
+İş yerinizin konumu kayıtlı değil. Oradayken, burayı iş yeri olarak kaydet deyin.|b903a45156.ogg
+Harita bilgisine ulaşamadım. Google Haritalar uygulamasında açayım mı?|fdfe820f08.ogg
+Bu yeri bulamadım. Adını daha açık söyler misiniz?|22ef6eb154.ogg
+Yürüyüş yolunu çizemedim. Google Haritalar uygulamasında açayım mı?|887d1d5abe.ogg
+Engelleri de söylememi isterseniz tehdit modunu aç deyin.|94a0510008.ogg
+Burası yürümek için uzak. Toplu taşıma için Google Haritalar uygulamasında açayım mı?|10e11e4d6e.ogg
+Karşıya geçerken önce araç seslerini dinleyin.|7a5b882243.ogg
+Ses artırıldı.|d584c58229.ogg
+Tehdit modu kapalı. Engelleri artık söylemiyorum.|42f3bbdac1.ogg
+Tehdit modu açık. Önünüzdeki engelleri söylüyorum.|42e17b676f.ogg
+Ses azaltıldı.|6027756c8a.ogg
+Ekrana bakıyorum.|fe391fbdd6.ogg
+Ekranda okunabilir bir şey bulamadım.|91f4c64163.ogg
+Yazı alanı bulamadım.|357df822bb.ogg
+Mesajı yazdım ama gönder tuşunu bulamadım. Lütfen kontrol edin.|5005d07e53.ogg
+Yapay zekaya ulaşamadım.|bc322baa0b.ogg
+Onay alamadım, durdum.|79e7f6ceac.ogg
+Net göremedim.|b71e4ba4f0.ogg
+Çok adım sürdü, burada durdum.|e254720a28.ogg
+Doğal ses açıldı.|e5c478d961.ogg
+Yazı göremedim. Kamerayı biraz yaklaştırıp tekrar deneyin.|e859f92df9.ogg
+Tamam, her seferinde onay isteyeceğim.|4d9c66a3df.ogg
+Hızlı ses açıldı. Hazır cümleler yine doğal, diğerlerini telefonun sesi okuyacak.|e2006d29c2.ogg
+Konum paylaşımı durduruldu.|5ada10c535.ogg
+Açık bir konum paylaşımı yok.|8185116011.ogg
+Bir yeni mesajınız var.|d26901ec51.ogg
+Tamam, arama ve mesajlarda artık onay sormayacağım. Acil durum mesajları zaten onaysız gider. Geri almak için her seferinde sor deyin.|d6a1dcccd1.ogg
+Navigasyon kapatıldı.|f43bbff8fa.ogg
+Açık bir navigasyon yok.|9b26ae88e0.ogg
+Henüz kayıtlı yeriniz yok. Bir yerdeyken burayı ev olarak kaydet diyebilirsiniz.|d336ecc340.ogg
+Açık bir navigasyon yok. Nereye gitmek istediğinizi söyleyebilirsiniz.|ea32d0b5dc.ogg
+Mesaj gönderilemedi. Lütfen telefonu kontrol edin.|29b53d66d1.ogg
+Konumunuzu aldım ama adresini bulamadım. İnternet bağlantısı gerekebilir.|8453522bdf.ogg
+Bunu tam anlayamadım, tekrar söyler misiniz?|53b0b6bec5.ogg
+Bu komutu anlayamadım. Başka türlü söyler misiniz?|20eb5daf00.ogg
+Bunun için izin gerekiyor. Lütfen izin verin.|45f99acb12.ogg
+Bir sorun oldu. Tekrar dener misiniz?|a5e5e1f02b.ogg
+İnternet olmadığı için bunu anlayamadım. Basit komutları söyleyebilirsiniz: ara, mesaj gönder, saat kaç, alarm kur.|ef9d6ab1f8.ogg
+Tehdit modunu açıp önünüzdeki engelleri söyleyebilir, sizi istediğiniz yere adım adım götürebilirim. Ayrıca yeni mesajlarınızı okuyabilir, konumunuzu yakınınızla paylaşabilir, kameraya bakıp önünüzde ne olduğunu, parayı, rengi ya da yazıyı söyleyebilir, birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.|4bd6c5a969.ogg
+Sesli komutlar Android uygulamasında çalışır.|c484aa11f5.ogg
+Bu tarayıcı sesli okumayı desteklemiyor.|3060f389b7.ogg
+Hazırsınız. Ortadaki büyük düğmeye dokunup benimle konuşabilirsiniz. İyi yolculuklar.|ca9c21a632.ogg
+Doğal ses (çevrimdışı) kullanılıyor.|2b00118011.ogg
+Servis durdu.|4a32b635fa.ogg
+Kamera çalışıyor, görüntü kapalı.|559b5cb7c8.ogg
+Şimdi izinler gerekiyor: kamera, mikrofon, rehber, konum ve mesaj. Telefon sizden izin isteyecek. Her soruya İzin ver deyin ya da yanınızdaki birinden yardım isteyin.|9e4776a6a0.ogg
+Telefonda Türkçe ses bulunamadı; ayarlardan Türkçe ses paketini yükleyin.|1ec087bdd3.ogg
+Kamera bulunamadı.|c7ec0d0760.ogg
+Bu tarayıcıda kamera kullanılamıyor. Adres https:// ile başlamalı.|eaac268e49.ogg
+Kamera başka bir uygulama tarafından kullanılıyor.|2689218c1d.ogg
+Kamera izni verilmedi. Tarayıcı ayarlarından izin verip tekrar deneyin.|e7ca579a2e.ogg
+Konuşma zaten en hızlı.|dec5ad0cc8.ogg
+Konuşma zaten en yavaş.|3487b914c5.ogg
+Kamera kapalı. Sağ üstteki güç düğmesiyle açabilirsiniz.|c31eafd462.ogg
+Uyarılar zaten en sık.|f31bd03218.ogg
+Uyarılar zaten en seyrek.|5be9ecafc3.ogg
+Hassasiyet zaten en yüksek.|e510dabd38.ogg
+Konuşma hızlandı.|f086cf73c0.ogg
+Hassasiyet zaten en düşük.|85a8b676b2.ogg
+Konuşma yavaşladı.|d897b1382b.ogg
+Uyarılar sıklaştı.|8e6b48e52d.ogg
+Uyarılar seyrekleşti.|ec91f2cce5.ogg
+Hassasiyet artırıldı.|94d1e343db.ogg
+Hassasiyet azaltıldı.|09b003d6cf.ogg
+Titreşim açıldı.|4663296ee2.ogg
+Titreşim kapatıldı.|7ce3bafb92.ogg
+Yüksek kontrast açıldı.|c91482a77b.ogg
+Yüksek kontrast kapatıldı.|bf665976e4.ogg
+Büyük yazı açıldı.|6f867d98e0.ogg
+Büyük yazı kapatıldı.|09c22200db.ogg
+Düşme algılama açıldı.|29cd54f606.ogg
+Düşme algılama kapatıldı.|ebf42f64b7.ogg
+Ses tuşuyla dinleme kapatıldı.|e9ce4088ea.ogg
+Ses tuşuna iki kez basınca dinleme açıldı.|32f28bb7b1.ogg
+Yeni yol bulamadım, geldiğiniz yöne dönün.|7c5ed556ad.ogg
+Dinlemeye hazır. Ekran kapalıyken de çalışır.|b5530730cf.ogg
+Konum sinyali zayıf, lütfen yavaş yürüyün.|379caab6b1.ogg
+Rotadan çıktınız, yeni yol hesaplıyorum.|9ce4d6b91e.ogg
+Hedefinize ulaştınız.|cd28695ee7.ogg
+Hedefiniz sağınızda.|86933b4a09.ogg
+Hedefiniz solunuzda.|213fcd1293.ogg
+Önünüze doğru yürüyün.|370674d061.ogg
+Arkanıza dönün ve yürüyün.|189db0066b.ogg
+Ters yöne gidiyorsunuz, arkanıza dönün.|1f672a4106.ogg
+Sağınıza dönün ve yürüyün.|0772881a84.ogg
+Yapıldı.|6d182a2add.ogg
+Solunuza dönün ve yürüyün.|c320f26e44.ogg
+Yapamadım.|2cbdf3f00e.ogg
+Tamamlandı.|5036699f84.ogg
+Bitti.|fc00897644.ogg
+Hedefe on metre kaldı.|7dbc03c4cf.ogg
+On metre düz yürüyün.|b8d60f7288.ogg
+Hedefe yirmi metre kaldı.|cae81e5275.ogg
+Yirmi metre düz yürüyün.|e94e03a2bd.ogg
+Hedefe otuz metre kaldı.|6a852c59c5.ogg
+Otuz metre düz yürüyün.|65beb3d531.ogg
+Hedefe kırk metre kaldı.|6e04f82292.ogg
+Kırk metre düz yürüyün.|0bb28f724c.ogg
+Hedefe elli metre kaldı.|1e9a9e91e1.ogg
+Elli metre düz yürüyün.|fb9e584e24.ogg
+Altmış metre düz yürüyün.|9d311d8f45.ogg
+Hedefe altmış metre kaldı.|ec98ed6181.ogg
+Yetmiş metre düz yürüyün.|647709d230.ogg
+Hedefe yetmiş metre kaldı.|ce80f7d1c0.ogg
+Seksen metre düz yürüyün.|f2bd498910.ogg
+Hedefe seksen metre kaldı.|e00ab657dd.ogg
+Hedefe doksan metre kaldı.|d84393c9a2.ogg
+Doksan metre düz yürüyün.|5b64d8678f.ogg
+Hedefe yüz metre kaldı.|be97548360.ogg
+Yüz metre düz yürüyün.|f314712151.ogg
+Yüz on metre düz yürüyün.|938f19e702.ogg
+Hedefe yüz on metre kaldı.|fd4e93a1bc.ogg
+Hedefe yüz yirmi metre kaldı.|fe41dd84fd.ogg
+Yüz yirmi metre düz yürüyün.|2684d13a1e.ogg
+Hedefe yüz otuz metre kaldı.|f0d298e85f.ogg
+Yüz otuz metre düz yürüyün.|58ef7d9e2b.ogg
+Hedefe yüz kırk metre kaldı.|dcaa875116.ogg
+Yüz kırk metre düz yürüyün.|9b5a3f9708.ogg
+Hedefe yüz elli metre kaldı.|84137f1336.ogg
+Yüz elli metre düz yürüyün.|217b861b68.ogg
+Hedefe yüz altmış metre kaldı.|2be6db7315.ogg
+Yüz altmış metre düz yürüyün.|92a935c89d.ogg
+Hedefe yüz yetmiş metre kaldı.|a7fd3b2229.ogg
+Yüz yetmiş metre düz yürüyün.|c6cab59099.ogg
+Hedefe yüz seksen metre kaldı.|c4b919d0ee.ogg
+Yüz seksen metre düz yürüyün.|d2b4e69f85.ogg
+Hedefe yüz doksan metre kaldı.|353b9ddb94.ogg
+Yüz doksan metre düz yürüyün.|f3518c105e.ogg
+Hedefe iki yüz metre kaldı.|5a1e8261e2.ogg
+İki yüz metre düz yürüyün.|d84bf4da19.ogg
+Hedefe iki yüz on metre kaldı.|4d87d3b46d.ogg
+İki yüz on metre düz yürüyün.|cf7253ca23.ogg
+Hedefe iki yüz yirmi metre kaldı.|325bd698eb.ogg
+İki yüz yirmi metre düz yürüyün.|c596bd8a6c.ogg
+Hedefe iki yüz otuz metre kaldı.|50ef9b3209.ogg
+İki yüz otuz metre düz yürüyün.|8d80978122.ogg
+Hedefe iki yüz kırk metre kaldı.|87e5e6daab.ogg
+Hedefe iki yüz elli metre kaldı.|9460c08a27.ogg
+İki yüz kırk metre düz yürüyün.|b070e821f0.ogg
+İki yüz elli metre düz yürüyün.|00a228a58a.ogg
+Hedefe iki yüz altmış metre kaldı.|19a5732074.ogg
+İki yüz altmış metre düz yürüyün.|f63c28543c.ogg
+Hedefe iki yüz yetmiş metre kaldı.|21d6ef7a9a.ogg
+İki yüz yetmiş metre düz yürüyün.|9194d6f6e1.ogg
+Hedefe iki yüz seksen metre kaldı.|1f8c4de022.ogg
+İki yüz seksen metre düz yürüyün.|370975d7f5.ogg
+Hedefe iki yüz doksan metre kaldı.|7f0d77ce8c.ogg
+Hedefe üç yüz metre kaldı.|5180bc8dbe.ogg
+İki yüz doksan metre düz yürüyün.|0cab5739ba.ogg
+Üç yüz metre düz yürüyün.|b8f8429677.ogg
+Hedefe üç yüz elli metre kaldı.|d6344cc5a6.ogg
+Üç yüz elli metre düz yürüyün.|6bb64f35d5.ogg
+Hedefe dört yüz metre kaldı.|96b810b2e3.ogg
+Dört yüz metre düz yürüyün.|6bf7655841.ogg
+Hedefe dört yüz elli metre kaldı.|6a034e73ec.ogg
+Hedefe beş yüz metre kaldı.|ff5c6593cf.ogg
+Dört yüz elli metre düz yürüyün.|bbbd6ec85b.ogg
+Beş yüz metre düz yürüyün.|45620d15ce.ogg
+Hedefe beş yüz elli metre kaldı.|9558b9232a.ogg
+Beş yüz elli metre düz yürüyün.|9a12fa22f0.ogg
+Hedefe altı yüz metre kaldı.|2f7c0dd6c7.ogg
+Altı yüz metre düz yürüyün.|d38ecf57f9.ogg
+Hedefe altı yüz elli metre kaldı.|27003de307.ogg
+Altı yüz elli metre düz yürüyün.|e6564f712f.ogg
+Hedefe yedi yüz metre kaldı.|f86a2da5a7.ogg
+Yedi yüz metre düz yürüyün.|483aaef389.ogg
+Hedefe yedi yüz elli metre kaldı.|5ff14430f4.ogg
+Yedi yüz elli metre düz yürüyün.|296761962a.ogg
+Hedefe sekiz yüz metre kaldı.|c0db99c77b.ogg
+Sekiz yüz metre düz yürüyün.|6f2a5f8495.ogg
+Hedefe sekiz yüz elli metre kaldı.|877139a304.ogg
+Hedefe dokuz yüz metre kaldı.|a4113f7c80.ogg
+Sekiz yüz elli metre düz yürüyün.|7e186be350.ogg
+Dokuz yüz metre düz yürüyün.|48738d559b.ogg
+Hedefe dokuz yüz elli metre kaldı.|b4b233b0ba.ogg
+Dokuz yüz elli metre düz yürüyün.|6cd1773127.ogg
+Bin metre düz yürüyün.|d780dbe728.ogg
+Hedefe bin metre kaldı.|38013dccc4.ogg
+Hedefe bir kilometre kaldı.|aea8fb8f8e.ogg
+Bir kilometre düz yürüyün.|bb59754937.ogg
+Hedefe bir buçuk kilometre kaldı.|f42e0fdf12.ogg
+Bir buçuk kilometre düz yürüyün.|85394bef92.ogg
+Hedefe iki kilometre kaldı.|9127e8844e.ogg
+İki kilometre düz yürüyün.|2bb9c194f2.ogg
+Hedefe iki buçuk kilometre kaldı.|3825fd4e23.ogg
+İki buçuk kilometre düz yürüyün.|121696fc1c.ogg
+Hedefe üç kilometre kaldı.|b3c8ca9cb4.ogg
+Üç kilometre düz yürüyün.|b818e41004.ogg
+Hedefe üç buçuk kilometre kaldı.|a38db211d5.ogg
+Üç buçuk kilometre düz yürüyün.|d9d3ad993d.ogg
+Hedefe dört kilometre kaldı.|f8a8a190b1.ogg
+Dört kilometre düz yürüyün.|349a536783.ogg
+Hedefe dört buçuk kilometre kaldı.|8ea9e9e63b.ogg
+Dört buçuk kilometre düz yürüyün.|b4321d5afc.ogg
+Hedefe beş kilometre kaldı.|d66fb7c2c1.ogg
+Beş kilometre düz yürüyün.|400a2f0ffd.ogg
+Beş buçuk kilometre düz yürüyün.|39422e4de0.ogg
+Hedefe beş buçuk kilometre kaldı.|57d5787efe.ogg
+Hedefe altı kilometre kaldı.|cc8c419921.ogg
+Şimdi sağa dönün.|e94d40ed9c.ogg
+Altı kilometre düz yürüyün.|e2b2d8720a.ogg
+Ardından sağa dönün.|b195cf2367.ogg
+On metre sonra sağa dönün.|1d78efd0e0.ogg
+Yirmi metre sonra sağa dönün.|370b4cd46e.ogg
+Otuz metre sonra sağa dönün.|771d0ae217.ogg
+Kırk metre sonra sağa dönün.|f37360255a.ogg
+Şimdi sola dönün.|9589c2735e.ogg
+Elli metre sonra sağa dönün.|e3dfd6d0f0.ogg
+Ardından sola dönün.|f78455c6c6.ogg
+On metre sonra sola dönün.|683872136e.ogg
+Yirmi metre sonra sola dönün.|3e11300975.ogg
+Otuz metre sonra sola dönün.|d622cafe58.ogg
+Kırk metre sonra sola dönün.|989a889c17.ogg
+Elli metre sonra sola dönün.|61499bd198.ogg
+Şimdi hafif sağa dönün.|73953aa289.ogg
+Ardından hafif sağa dönün.|855f72fc75.ogg
+On metre sonra hafif sağa dönün.|cdfafdc238.ogg
+Yirmi metre sonra hafif sağa dönün.|7e2f0518c4.ogg
+Otuz metre sonra hafif sağa dönün.|5031794390.ogg
+Kırk metre sonra hafif sağa dönün.|663f6e8a05.ogg
+Elli metre sonra hafif sağa dönün.|77feff0211.ogg
+Şimdi hafif sola dönün.|9fc727972a.ogg
+Ardından hafif sola dönün.|22d1503ec6.ogg
+On metre sonra hafif sola dönün.|4b221dd704.ogg
+Yirmi metre sonra hafif sola dönün.|9e71cd6940.ogg
+Otuz metre sonra hafif sola dönün.|9d4c885c23.ogg
+Kırk metre sonra hafif sola dönün.|1703e671aa.ogg
+Elli metre sonra hafif sola dönün.|c298684766.ogg
+Şimdi keskin sağa dönün.|d7cc8b2b51.ogg
+Ardından keskin sağa dönün.|a33903c497.ogg
+On metre sonra keskin sağa dönün.|1dc64572a5.ogg
+Yirmi metre sonra keskin sağa dönün.|535ef709b7.ogg
+Otuz metre sonra keskin sağa dönün.|19ec99a9cb.ogg
+Kırk metre sonra keskin sağa dönün.|e098c9f7aa.ogg
+Şimdi keskin sola dönün.|2c6d350754.ogg
+Elli metre sonra keskin sağa dönün.|ad2d58fe15.ogg
+Ardından keskin sola dönün.|f27120af76.ogg
+On metre sonra keskin sola dönün.|383313f3d9.ogg
+Yirmi metre sonra keskin sola dönün.|bef0665c6c.ogg
+Otuz metre sonra keskin sola dönün.|f737df94b6.ogg
+Kırk metre sonra keskin sola dönün.|74c165d335.ogg
+Şimdi geri dönün.|c12ea0f2a7.ogg
+Elli metre sonra keskin sola dönün.|c16f207f69.ogg
+Ardından geri dönün.|a67b618e4f.ogg
+On metre sonra geri dönün.|facbe02999.ogg
+Yirmi metre sonra geri dönün.|3ef5796a3b.ogg
+Otuz metre sonra geri dönün.|264a2c830c.ogg
+Kırk metre sonra geri dönün.|e6b4d0707e.ogg
+Elli metre sonra geri dönün.|92e2740e46.ogg
+Şimdi düz devam edin.|950434ec0a.ogg
+Ardından düz devam edin.|baf49266d7.ogg
+On metre sonra düz devam edin.|3b55013103.ogg
+Otuz metre sonra düz devam edin.|1a7717cbd4.ogg
+Yirmi metre sonra düz devam edin.|b2b943d6a5.ogg
+Kırk metre sonra düz devam edin.|a0446bf898.ogg
+Elli metre sonra düz devam edin.|b6d2fec30b.ogg

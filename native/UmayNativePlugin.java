@@ -76,6 +76,8 @@ public class UmayNativePlugin extends Plugin {
 
     private void finish(PluginCall call, String text, ArrayList<String> alts, String err) {
         try { if (rec != null) { rec.destroy(); rec = null; } } catch (Exception e) { rec = null; }
+        if (recCall != call) return;                      // zaten sonuçlandı
+        recCall = null;
         if (err != null) { call.reject(err); return; }
         JSObject r = new JSObject();
         r.put("text", text == null ? "" : text);
@@ -107,14 +109,19 @@ public class UmayNativePlugin extends Plugin {
                     }
                     if (rec != null) { try { rec.destroy(); } catch (Exception e) { } rec = null; }
                     rec = SpeechRecognizer.createSpeechRecognizer(ctx);
+                    recCall = call;
                     final boolean[] done = { false };
                     rec.setRecognitionListener(new RecognitionListener() {
                         @Override public void onReadyForSpeech(Bundle params) { }
                         @Override public void onBeginningOfSpeech() { }
-                        @Override public void onRmsChanged(float rmsdB) { }
+                        @Override public void onRmsChanged(float rmsdB) { level(Math.max(0, Math.min(1, (rmsdB + 1) / 10))); }
                         @Override public void onBufferReceived(byte[] buffer) { }
                         @Override public void onEndOfSpeech() { }
-                        @Override public void onPartialResults(Bundle partialResults) { }
+                        @Override public void onPartialResults(Bundle b) {
+                            ArrayList<String> m = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                            if (done[0] || m == null || m.isEmpty() || m.get(0).isEmpty()) return;
+                            JSObject o = new JSObject(); o.put("text", m.get(0)); notifyListeners("heard", o);
+                        }
                         @Override public void onEvent(int eventType, Bundle params) { }
                         @Override public void onError(int error) {
                             if (done[0]) return;
@@ -133,8 +140,8 @@ public class UmayNativePlugin extends Plugin {
                     Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                     i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                     i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
-                    i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-                    i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+                    i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 6);
+                    i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
                     i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline);
                     i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
                     i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
@@ -142,18 +149,44 @@ public class UmayNativePlugin extends Plugin {
                     if (Build.VERSION.SDK_INT >= 33 && !bias.isEmpty()) i.putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", bias);
                     rec.startListening(i);
                 } catch (Exception e) {
+                    recCall = null;
                     call.reject("Dinleme başlatılamadı: " + e.getMessage());
                 }
             }
         });
     }
 
+    private long levelAt = 0;
+    private void level(double v) {
+        long t = System.currentTimeMillis();
+        if (t - levelAt < 80) return;
+        levelAt = t;
+        JSObject o = new JSObject(); o.put("v", v); notifyListeners("level", o);
+    }
+
+    /** Komut çoktan anlaşıldı: sessizlik beklemeden sonucu iste. */
+    @PluginMethod
+    public void endListen(final PluginCall call) {
+        getActivity().runOnUiThread(new Runnable() {
+            @Override public void run() { try { if (rec != null) rec.stopListening(); } catch (Exception e) { } call.resolve(); }
+        });
+    }
+
+    private volatile boolean recCancel = false;
+    private PluginCall recCall = null;
+
+    /** Dinlemeyi iptal eder; bekleyen dinleme boş sonuçla biter. */
     @PluginMethod
     public void stopListen(final PluginCall call) {
+        recCancel = true;
         getActivity().runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                try { if (rec != null) { rec.cancel(); rec.destroy(); rec = null; } } catch (Exception e) { rec = null; }
+                if (rec != null) {
+                    try { rec.cancel(); } catch (Exception e) { }
+                    PluginCall c = recCall;
+                    if (c != null) finish(c, "", null, null); else { try { rec.destroy(); } catch (Exception e) { } rec = null; }
+                }
                 call.resolve();
             }
         });
@@ -394,15 +427,140 @@ public class UmayNativePlugin extends Plugin {
         r.put("ms", UmayService.ms);
         r.put("fps", UmayService.fps);
         r.put("depth", UmayService.depthInfo);
+        r.put("alerts", UmayService.alerts);
+        r.put("speaking", UmayService.inst != null && UmayService.inst.speakingNow());
+        org.json.JSONObject nv = UmayService.navStatus();
+        if (nv != null) r.put("nav", nv);
         call.resolve(r);
     }
 
     @PluginMethod
     public void setMuted(PluginCall call) {
         boolean m = Boolean.TRUE.equals(call.getBoolean("muted", false));
-        UmayService s = UmayService.inst;
-        if (s != null) s.onMute(m); else UmayService.muted = m;
+        UmayService.setMuted(m);
         call.resolve();
+    }
+
+    /** Tehdit modu: açıkken önünüzdeki nesneler söylenir. */
+    @PluginMethod
+    public void setAlerts(PluginCall call) {
+        UmayService s = UmayService.inst;
+        if (s == null || !UmayService.running) { call.reject("Servis kapalı"); return; }
+        s.setAlerts(Boolean.TRUE.equals(call.getBoolean("on", false)));
+        call.resolve();
+    }
+
+    /** Ekrandaki canlı görüntü: seq'ten yeni kare varsa döner. Sormayı bırakınca servis kare üretmeyi de bırakır. */
+    @PluginMethod
+    public void frame(PluginCall call) {
+        UmayService.previewWant = System.currentTimeMillis();
+        JSObject r = new JSObject();
+        int seq = UmayService.previewSeq;
+        byte[] j = UmayService.previewJpeg;
+        r.put("seq", seq);
+        r.put("boxes", UmayService.previewBoxes);
+        if (j != null && seq != call.getInt("seq", -1)) r.put("b64", android.util.Base64.encodeToString(j, android.util.Base64.NO_WRAP));
+        call.resolve(r);
+    }
+
+    /* ---------- navigasyon ---------- */
+    @PluginMethod
+    public void navFind(PluginCall call) {
+        if (need(call, "loc", "navFindCb")) return;
+        doNavFind(call);
+    }
+
+    @PermissionCallback
+    private void navFindCb(PluginCall call) {
+        if (getPermissionState("loc") != PermissionState.GRANTED) { call.reject("Konum izni verilmedi"); return; }
+        doNavFind(call);
+    }
+
+    /** Hedef adayları: {found, list:[{name, addr, lat, lon, dist}]} */
+    private void doNavFind(final PluginCall call) {
+        final String q = call.getString("q", ""), tag = call.getString("tag", "");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    android.location.Location l = UmaySos.forNav(getContext(), 20000);
+                    JSObject r = new JSObject();
+                    if (l == null) { r.put("found", false); call.resolve(r); return; }
+                    JSArray a = new JSArray();
+                    for (UmayRoute.Place p : UmayRoute.find(getContext(), q, tag, l.getLatitude(), l.getLongitude())) {
+                        JSObject o = new JSObject();
+                        o.put("name", p.name); o.put("addr", p.addr); o.put("lat", p.lat); o.put("lon", p.lon); o.put("dist", Math.round(p.dist));
+                        a.put(o);
+                    }
+                    r.put("found", true);
+                    r.put("list", a);
+                    call.resolve(r);
+                } catch (Throwable e) { call.reject("Yer aranamadı: " + e.getMessage()); }
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void navStart(final PluginCall call) {
+        if (need(call, "loc", "navStartCb")) return;
+        doNavStart(call);
+    }
+
+    @PermissionCallback
+    private void navStartCb(PluginCall call) {
+        if (getPermissionState("loc") != PermissionState.GRANTED) { call.reject("Konum izni verilmedi"); return; }
+        doNavStart(call);
+    }
+
+    private void doNavStart(final PluginCall call) {
+        final UmayService sv = UmayService.inst;
+        if (sv == null || !UmayService.running) { call.reject("Servis kapalı"); return; }
+        final UmayRoute.Place to = new UmayRoute.Place();
+        to.name = call.getString("name", "");
+        to.lat = call.getDouble("lat", 0.0);
+        to.lon = call.getDouble("lon", 0.0);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    android.location.Location l = UmaySos.forNav(getContext(), 15000);
+                    if (l == null) { call.reject("Konum bulunamadı"); return; }
+                    final UmayNav.Route rt = UmayRoute.walk(l.getLatitude(), l.getLongitude(), to.lat, to.lon);
+                    H.post(new Runnable() {
+                        @Override public void run() {
+                            sv.navStart(rt, to);
+                            JSObject r = new JSObject();
+                            r.put("total", Math.round(rt.total));
+                            r.put("seconds", Math.round(rt.seconds));
+                            r.put("turns", rt.mans.size());
+                            r.put("street", rt.firstStreet);
+                            call.resolve(r);
+                        }
+                    });
+                } catch (Throwable e) { call.reject("Rota bulunamadı: " + e.getMessage()); }
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void navStop(final PluginCall call) {
+        H.post(new Runnable() {
+            @Override public void run() {
+                boolean was = UmayService.navStatus() != null;
+                UmayService s = UmayService.inst;
+                if (s != null) s.navStop();
+                JSObject r = new JSObject(); r.put("was", was); call.resolve(r);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void navSummary(PluginCall call) {
+        java.util.List<String> l = UmayService.navSummary();
+        JSObject r = new JSObject();
+        JSArray a = new JSArray();
+        if (l != null) for (String t : l) a.put(t);
+        r.put("on", l != null);
+        r.put("texts", a);
+        call.resolve(r);
     }
 
     /* ---------- yabancı dilde konuşma (çeviri) ve yol tarifi ---------- */
@@ -413,6 +571,7 @@ public class UmayNativePlugin extends Plugin {
 
     private java.util.HashMap<String, String> clipIdx = null;
     private android.media.MediaPlayer mp = null;
+    private PluginCall mpCall = null;
 
     private void loadClipIdx() {
         if (clipIdx != null) return;
@@ -447,22 +606,28 @@ public class UmayNativePlugin extends Plugin {
             stopSpeakNow();
             final android.media.MediaPlayer m = new android.media.MediaPlayer();
             mp = m;
+            mpCall = call;
             m.setDataSource(f.getPath());
             m.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
-                @Override public void onCompletion(android.media.MediaPlayer x) { try { x.release(); } catch (Exception e) { } if (mp == x) mp = null; call.resolve(); }
+                @Override public void onCompletion(android.media.MediaPlayer x) { try { x.release(); } catch (Exception e) { } if (mp == x) { mp = null; mpCall = null; } call.resolve(); }
             });
             m.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
-                @Override public boolean onError(android.media.MediaPlayer x, int w, int e) { try { x.release(); } catch (Exception ex) { } if (mp == x) mp = null; call.resolve(); return true; }
+                @Override public boolean onError(android.media.MediaPlayer x, int w, int e) { try { x.release(); } catch (Exception ex) { } if (mp == x) { mp = null; mpCall = null; } call.resolve(); return true; }
             });
             m.prepare();
             m.start();
             return true;
-        } catch (Exception e) { return false; }
+        } catch (Exception e) { mp = null; mpCall = null; return false; }
     }
 
-    private void stopSpeakNow() {
-        try { if (mp != null) { mp.stop(); mp.release(); } } catch (Exception e) { }
-        mp = null;
+    /** Çalan sesi keser; onu bekleyen çağrı da hemen biter (yoksa arayüz 25 sn takılırdı). */
+    private synchronized void stopSpeakNow() {
+        android.media.MediaPlayer m = mp;
+        PluginCall c = mpCall;
+        mp = null; mpCall = null;
+        try { if (m != null) { m.setOnCompletionListener(null); m.setOnErrorListener(null); m.stop(); } } catch (Exception e) { }
+        try { if (m != null) m.release(); } catch (Exception e) { }
+        if (c != null) c.resolve();
         try { if (xtts != null) xtts.stop(); } catch (Exception e) { }
     }
 
@@ -564,6 +729,7 @@ public class UmayNativePlugin extends Plugin {
     public void openUrl(PluginCall call) {
         String url = call.getString("url", "");
         String pkg = call.getString("pkg", null);
+        if (url == null || !url.matches("(?s)(https://|geo:|spotify:).*")) { call.reject("İzin verilmeyen bağlantı"); return; }
         try {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             if (pkg != null && !pkg.isEmpty()) {
@@ -682,7 +848,7 @@ public class UmayNativePlugin extends Plugin {
     private void doLocation(final PluginCall call) {
         new Thread(new Runnable() {
             @Override public void run() {
-                android.location.Location l = UmaySos.fresh(getContext(), 7000);
+                android.location.Location l = UmaySos.fresh(getContext(), 7000, 30000);
                 JSObject r = new JSObject();
                 if (l == null) { r.put("found", false); call.resolve(r); return; }
                 r.put("found", true);
@@ -836,56 +1002,49 @@ public class UmayNativePlugin extends Plugin {
             @Override public void run() {
                 final int sr = 16000;
                 android.media.AudioRecord ar = null;
+                android.media.audiofx.NoiseSuppressor fx = null;
                 try {
                     int min = android.media.AudioRecord.getMinBufferSize(sr, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
                     ar = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, sr, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, sr / 2) * 2);
                     if (ar.getState() != android.media.AudioRecord.STATE_INITIALIZED) { call.reject("Mikrofon açılamadı"); return; }
                     java.io.ByteArrayOutputStream pcm = new java.io.ByteArrayOutputStream();
-                    short[] buf = new short[1600];                        // 100 ms
-                    long t0 = System.currentTimeMillis(), lastVoice = 0;
-                    boolean speech = false; int voiced = 0, chunks = 0, startByte = 0;
-                    double floor = -1;
+                    try { if (android.media.audiofx.NoiseSuppressor.isAvailable()) fx = android.media.audiofx.NoiseSuppressor.create(ar.getAudioSessionId()); if (fx != null) fx.setEnabled(true); } catch (Throwable e) { }
+                    short[] buf = new short[UmayVad.FRAME];
+                    byte[] bb = new byte[UmayVad.FRAME * 2];
+                    UmayVad vad = new UmayVad();
+                    recCancel = false;
                     ar.startRecording();
-                    while (true) {
-                        int n = ar.read(buf, 0, buf.length);
-                        if (n <= 0) break;
-                        double sum = 0;
-                        for (int i = 0; i < n; i++) sum += (double) buf[i] * buf[i];
-                        double rms = Math.sqrt(sum / n);
-                        long now = System.currentTimeMillis();
-                        byte[] bb = new byte[n * 2];
-                        for (int i = 0; i < n; i++) { bb[2 * i] = (byte) (buf[i] & 0xff); bb[2 * i + 1] = (byte) ((buf[i] >> 8) & 0xff); }
+                    while (!recCancel) {
+                        int n = 0;
+                        while (n < buf.length) { int k = ar.read(buf, n, buf.length - n); if (k <= 0) break; n += k; }
+                        if (n < buf.length) break;
+                        for (int i = 0; i < n; i++) { bb[2 * i] = (byte) buf[i]; bb[2 * i + 1] = (byte) (buf[i] >> 8); }
                         pcm.write(bb, 0, bb.length);
-                        chunks++;
-                        if (chunks <= 3) floor = floor < 0 ? rms : Math.min(floor, rms);
-                        double thr = Math.max(floor * 3.0, 450);
-                        if (chunks > 3 && rms > thr) {
-                            voiced++;
-                            lastVoice = now;
-                            if (!speech && voiced >= 2) { speech = true; startByte = Math.max(0, pcm.size() - 6 * 3200); }
-                        } else if (rms <= thr) voiced = 0;
-                        if (speech && now - lastVoice > silMs) break;
-                        if (!speech && now - t0 > startMs) break;
-                        if (now - t0 > maxMs) break;
+                        vad.feed(buf, n);
+                        level(vad.level);
+                        if (vad.speech && vad.quietMs() > silMs) break;
+                        if (!vad.speech && vad.elapsedMs() > startMs) break;
+                        if (vad.elapsedMs() > maxMs) break;
                     }
                     ar.stop();
                     JSObject r = new JSObject();
-                    r.put("speech", speech);
-                    if (speech) {
+                    boolean ok = vad.speech && !recCancel;
+                    r.put("speech", ok);
+                    if (ok) {
                         byte[] all = pcm.toByteArray();
-                        int len = all.length - startByte;
-                        java.io.ByteArrayOutputStream wav = new java.io.ByteArrayOutputStream();
-                        java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                        int fb = UmayVad.FRAME * 2, from = Math.max(0, vad.startFrame - 20) * fb, to = Math.min(all.length, (vad.lastVoiceFrame + 16) * fb), len = to - from;   // önde 0,4 sn, sonda 0,3 sn pay
+                        UmayVad.normalize(all, from, len);
+                        java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(44 + len).order(java.nio.ByteOrder.LITTLE_ENDIAN);
                         h.put("RIFF".getBytes()).putInt(36 + len).put("WAVE".getBytes()).put("fmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1).putInt(sr).putInt(sr * 2).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(len);
-                        wav.write(h.array(), 0, 44);
-                        wav.write(all, startByte, len);
-                        r.put("b64", android.util.Base64.encodeToString(wav.toByteArray(), android.util.Base64.NO_WRAP));
+                        h.put(all, from, len);
+                        r.put("b64", android.util.Base64.encodeToString(h.array(), android.util.Base64.NO_WRAP));
                         r.put("ms", len / 32);
                     }
                     call.resolve(r);
                 } catch (Throwable e) {
                     call.reject("Ses kaydı hatası: " + e.getMessage());
                 } finally {
+                    try { if (fx != null) fx.release(); } catch (Throwable e) { }
                     try { if (ar != null) ar.release(); } catch (Throwable e) { }
                 }
             }

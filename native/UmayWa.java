@@ -12,9 +12,18 @@ class UmayWa {
         return null;
     }
 
+    /** wa.me ülke kodu ister: "0532…" ve "532…" Türkiye numarası sayılır. */
+    static String intl(String number) {
+        String n = number == null ? "" : number.replaceAll("[^0-9]", "");
+        if (n.startsWith("00")) return n.substring(2);
+        if (n.length() == 11 && n.startsWith("0")) return "90" + n.substring(1);
+        if (n.length() == 10 && n.startsWith("5")) return "90" + n;
+        return n;
+    }
+
     /** true: Gönder'e basıldı. Sonra önceki uygulamaya dönmek için bir kez geri basar. */
     static boolean send(Context c, String number, String text) {
-        String num = number == null ? "" : number.replaceAll("[^0-9]", "");
+        String num = intl(number);
         if (num.isEmpty() || UmayAccessService.inst == null) return false;
         String p = pkg(c);
         if (p == null) return false;

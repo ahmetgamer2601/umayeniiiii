@@ -47,14 +47,16 @@ class UmaySos {
     }
 
     /** Taze konum için kısa süre bekler (en çok ms). */
-    static Location fresh(final Context c, int ms) {
+    static Location fresh(Context c, int ms) { return fresh(c, ms, 120000); }
+
+    /** maxAge: bundan yeni bir konum zaten varsa beklemeden onu döner. */
+    static Location fresh(final Context c, int ms, long maxAge) {
         Location b = best(c);
-        if (b != null && System.currentTimeMillis() - b.getTime() < 120000) return b;
+        if (b != null && System.currentTimeMillis() - b.getTime() < maxAge && b.getAccuracy() < 50) return b;
         if (!hasLoc(c)) return b;
         final Location[] got = new Location[1];
         try {
             final LocationManager lm = (LocationManager) c.getSystemService(Context.LOCATION_SERVICE);
-            String prov = lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
             final Object lock = new Object();
             android.location.LocationListener ll = new android.location.LocationListener() {
                 @Override public void onLocationChanged(Location l) { synchronized (lock) { got[0] = l; lock.notifyAll(); } }
@@ -62,11 +64,18 @@ class UmaySos {
                 @Override public void onProviderEnabled(String s) { }
                 @Override public void onProviderDisabled(String s) { }
             };
-            lm.requestLocationUpdates(prov, 0, 0, ll, android.os.Looper.getMainLooper());
+            for (String prov : new String[] { LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER })   // hangisi önce gelirse
+                if (lm.getAllProviders().contains(prov)) lm.requestLocationUpdates(prov, 0, 0, ll, android.os.Looper.getMainLooper());
             synchronized (lock) { if (got[0] == null) lock.wait(ms); }
             lm.removeUpdates(ll);
         } catch (Throwable e) { }
         return got[0] != null ? got[0] : b;
+    }
+
+    /** Rota başlangıcı için: 5 dakikadan eski konum yanlış yere yönlendirir, kabul edilmez. */
+    static Location forNav(Context c, long maxAge) {
+        Location l = fresh(c, 9000, maxAge);
+        return l == null || System.currentTimeMillis() - l.getTime() > 300000 ? null : l;
     }
 
     /** "Mahalle, sokak, ilçe" biçiminde adres (internet gerekir); bulunamazsa boş. */

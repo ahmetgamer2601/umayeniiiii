@@ -88,9 +88,26 @@
     while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   }
 
+  /* ---------- hazır kayıtlar (voices/): model yüklenmeden, anında doğal ses ---------- */
+  let clips = null, audio = null;
+  fetch('voices/index.txt').then((r) => (r.ok ? r.text() : '')).then((t) => {
+    clips = new Map(); t.split('\n').forEach((l) => { const k = l.lastIndexOf('|'); if (k > 0) clips.set(l.slice(0, k), l.slice(k + 1).trim()); });
+  }).catch(() => {});
+  V.can = (text) => V.enabled && ((clips && clips.has(text)) || (V.ready && !V.failed));
+  function clip(text, onend) {
+    const f = clips && clips.get(text); if (!f || !/^[0-9a-f]+\.ogg$/.test(f)) return false;
+    V.stop();
+    const a = audio = new Audio('voices/' + f); let d = false;
+    const end = () => { if (d || audio !== a) return; d = true; audio = null; if (onend) onend(); };
+    a.onended = end; a.onerror = end; a.play().catch(end);
+    return true;
+  }
+
   /* Cümleyi seslendir. Kabul edilirse true döner (onend bittiğinde çağrılır); false ise çağıran başka ses kullanmalı. */
   V.speak = function (text, onend) {
-    if (!V.enabled || !V.ready || V.failed) return false;
+    if (!V.enabled) return false;
+    if (clip(String(text || '').trim(), onend)) return true;
+    if (!V.ready || V.failed) return false;
     const c = audioCtx(); if (!c) return false;
     V.stop();
     text = String(text || '').trim(); if (!text) return false;
@@ -104,10 +121,11 @@
   };
   /* Çalanı kes (onend çağrılmaz; çağıran durumu kendisi sıfırlar). */
   V.stop = function () {
+    if (audio) { const a = audio; audio = null; try { a.pause(); } catch (e) {} }
     for (const s of sources) { s.onended = null; try { s.stop(); } catch (e) {} }
     sources = []; cur = null; nextTime = 0;
   };
-  V.speaking = function () { return !!cur; };
+  V.speaking = function () { return !!cur || !!audio; };
   V.cacheSize = function () { return cache.size; };
 
   V.steps = 4; try { const st = parseInt(localStorage.getItem('umay.steps') || '4', 10); if (st >= 2 && st <= 8) V.steps = st; } catch (e) {}

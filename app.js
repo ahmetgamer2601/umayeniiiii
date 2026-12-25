@@ -12,14 +12,15 @@
   };
 
   /* ---------- ayarlar ---------- */
-  el.contrast = $('contrast'); el.big = $('big');
-  const DEF = { thr: 0.45, rep: 10, rate: 1.0, fps: 4, boxes: true, speakOn: true, vibrate: true, natural: true, contrast: false, big: false };
+  el.contrast = $('contrast'); el.big = $('big'); el.preview = $('preview'); el.introAlways = $('introAlways'); el.live = $('live'); el.rateinfo = $('rateinfo');
+  const DEF = { thr: 0.45, rep: 10, rate: 1.0, fps: 4, boxes: true, speakOn: true, vibrate: true, natural: true, contrast: false, big: false, preview: true, introAlways: false };
   let S = Object.assign({}, DEF);
   try { Object.assign(S, JSON.parse(localStorage.getItem('umay.settings') || '{}')); } catch (e) {}
   function saveS() { try { localStorage.setItem('umay.settings', JSON.stringify(S)); } catch (e) {} }
   function syncUI() {
     el.thr.value = S.thr; el.rep.value = S.rep; el.rate.value = S.rate; el.fps.value = S.fps;
     el.boxes.checked = S.boxes; el.speakOn.checked = S.speakOn; el.vibrate.checked = S.vibrate; el.natural.checked = S.natural;
+    el.preview.checked = !!S.preview; el.introAlways.checked = !!S.introAlways;
     el.contrast.checked = !!S.contrast; el.big.checked = !!S.big;
     document.body.classList.toggle('hc', !!S.contrast); document.body.classList.toggle('big', !!S.big);
     el.vThr.textContent = Math.round(S.thr * 100) + '%'; el.vRep.textContent = S.rep + ' sn';
@@ -32,6 +33,7 @@
   el.speakOn.addEventListener('change', () => { S.speakOn = el.speakOn.checked; saveS(); });
   el.vibrate.addEventListener('change', () => { S.vibrate = el.vibrate.checked; saveS(); });
   el.contrast.addEventListener('change', () => { S.contrast = el.contrast.checked; saveS(); syncUI(); });
+  ['preview', 'introAlways'].forEach((k) => el[k].addEventListener('change', () => { S[k] = el[k].checked; saveS(); }));
   el.big.addEventListener('change', () => { S.big = el.big.checked; saveS(); syncUI(); });
   el.natural.addEventListener('change', () => {
     S.natural = el.natural.checked; saveS();
@@ -42,7 +44,10 @@
 
   /* ---------- yardımcılar ---------- */
   function setStatus(t, err) { el.status.textContent = t || ''; el.status.classList.toggle('err', !!err); }
-  function setSay(t, alert) { el.say.textContent = t; el.say.classList.toggle('alert', !!alert); }
+  /* who: 'umay' (söylenen), 'user' (duyulan), 'listen' (bekleme) */
+  function setSay(t, alert, who) { el.say.textContent = t; el.say.classList.toggle('alert', !!alert); el.say.classList.toggle('long', t.length > 90); el.say.dataset.who = who || ''; }
+  const emit = (n, d) => window.dispatchEvent(new CustomEvent('umay:' + n, { detail: d }));
+  function goBtn(on) { el.go.classList.toggle('on', on); el.go.setAttribute('aria-label', on ? 'Kamerayı kapat' : 'Kamerayı başlat'); }
   function loadScript(src) {
     return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error(src)); document.head.appendChild(s); });
   }
@@ -74,7 +79,7 @@
     const fin = () => { if (onend) { const f = onend; onend = null; try { f(); } catch (e) {} } };
     // 1) Doğal ses (Antalia, çevrimdışı) hazırsa onu kullan; değilse ya da hata verirse telefonun sesine düş.
     const V = window.UmayVoice;
-    if (V && S.natural && V.ready && !V.failed) {
+    if (V && S.natural && V.can(text)) {
       if (speaking && 'speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
       speaking = true; speakingUrgent = !!urgent; speakUntil = performance.now() + 20000;   // güvenlik süresi; asıl bitiş onend ile
       const ok = V.speak(text, () => { speaking = false; speakingUrgent = false; speakUntil = 0; if (speaker) speaker.touch(performance.now()); fin(); });
@@ -96,12 +101,12 @@
   el.test.addEventListener('click', () => {
     pickVoice();
     if (window.UmayVoice) { UmayVoice.unlock(); if (S.natural) UmayVoice.load(voiceStatus); }
-    const V = window.UmayVoice, useNatural = V && S.natural && V.ready && !V.failed;
+    const V = window.UmayVoice, useNatural = V && S.natural && V.can('Merhaba, sizi dinliyorum.');
     if (!useNatural && !('speechSynthesis' in window)) { setStatus('Bu tarayıcı sesli okumayı desteklemiyor.', true); return; }
     if (V) V.stop();
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     speaking = false;
-    speak('UMAY hazır. Önünüzde sandalye var.', false);
+    speak('Merhaba, sizi dinliyorum.', false);
     if (useNatural) setStatus('Doğal ses (çevrimdışı) kullanılıyor.');
     else if (V && S.natural && V.loading) setStatus('Doğal ses yükleniyor, şimdilik telefonun sesi: ' + (trVoice ? trVoice.name : 'varsayılan'));
     else setStatus(trVoice ? 'Türkçe ses: ' + trVoice.name : 'Telefonda Türkçe ses bulunamadı; ayarlardan Türkçe ses paketini yükleyin.', !trVoice);
@@ -193,26 +198,33 @@
   /* ---------- çizim ---------- */
   const octx = el.overlay.getContext('2d');
   function clearOverlay() { octx.clearRect(0, 0, el.overlay.width, el.overlay.height); }
+  const COLN = { kirmizi: 'kırmızı', sari: 'sarı', yesil: 'yeşil' };
   function draw(dets) {
+    const vw = el.video.videoWidth, vh = el.video.videoHeight;
+    paint(dets.filter((d) => cfg.classes[d.cls].say).map((d) => ({ x: d.x1, y: d.y1, w: d.x2 - d.x1, h: d.y2 - d.y1, near: C.nearness(d, vw, vh) >= NEAR,
+      label: (d.color ? COLN[d.color] + ' ' : '') + cfg.classes[d.cls].tr + ' %' + Math.round(d.score * 100) })), vw, vh);
+  }
+  /* Kutular köşe işaretiyle çizilir; yakın olan turuncu olur. */
+  function paint(list, vw, vh) {
     const cw = el.overlay.clientWidth, ch = el.overlay.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (el.overlay.width !== cw * dpr) { el.overlay.width = cw * dpr; el.overlay.height = ch * dpr; }
+    if (el.overlay.width !== Math.round(cw * dpr) || el.overlay.height !== Math.round(ch * dpr)) { el.overlay.width = Math.round(cw * dpr); el.overlay.height = Math.round(ch * dpr); }
     octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, cw, ch);
     if (!S.boxes) return;
-    const vw = el.video.videoWidth, vh = el.video.videoHeight;
     const sc = Math.max(cw / vw, ch / vh), ox = (cw - vw * sc) / 2, oy = (ch - vh * sc) / 2;   // object-fit: cover
-    octx.lineWidth = 2; octx.font = '600 13px system-ui,sans-serif'; octx.textBaseline = 'top';
-    for (const d of dets) {
-      const cl = cfg.classes[d.cls], x = d.x1 * sc + ox, y = d.y1 * sc + oy, w = (d.x2 - d.x1) * sc, h = (d.y2 - d.y1) * sc;
-      const col = cl.say ? '#3fd0b4' : '#7d86a8';
-      octx.strokeStyle = col; octx.strokeRect(x, y, w, h);
-      const label = cl.tr + (d.color ? ' ' + ({ kirmizi: 'KIRMIZI', sari: 'SARI', yesil: 'YEŞİL' })[d.color] : '') + ' ' + Math.round(d.score * 100) + (d.dbg ? ' [' + d.dbg + ']' : '');
-      const tw = octx.measureText(label).width + 8;
-      octx.fillStyle = col; octx.fillRect(x, Math.max(0, y - 18), tw, 18);
-      octx.fillStyle = '#04110e'; octx.fillText(label, x + 4, Math.max(0, y - 18) + 2);
+    octx.font = '600 14px Lexend,system-ui,sans-serif'; octx.textBaseline = 'middle'; octx.lineCap = 'round'; octx.lineJoin = 'round';
+    for (const o of list) {
+      const x = o.x * sc + ox, y = o.y * sc + oy, w = o.w * sc, h = o.h * sc, k = Math.min(26, w / 3, h / 3), col = o.near ? '#ffb42e' : '#5fd3d3';
+      octx.strokeStyle = col; octx.lineWidth = 3; octx.beginPath();
+      [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]].forEach(([a, b, i, j]) => { octx.moveTo(a + k * i, b); octx.lineTo(a, b); octx.lineTo(a, b + k * j); });
+      octx.stroke();
+      const tw = octx.measureText(o.label).width + 16, lx = Math.max(4, Math.min(cw - tw - 4, x)), ly = Math.max(74, Math.min(ch - 60, y - 28));
+      octx.fillStyle = col; octx.beginPath(); octx.roundRect(lx, ly, tw, 24, 8); octx.fill();
+      octx.fillStyle = '#04110e'; octx.fillText(o.label, lx + 8, ly + 12.5);
     }
   }
 
   /* ---------- ana döngü ---------- */
+  let alerts = false;        // tehdit modu: yalnızca açıkken nesneler söylenir
   let running = false, stream = null, speaker = null, wakeLock = null, lastDets = [];
   let frames = 0, tFps = 0;
   const NEAR = 0.5;   // 'yakın' eşiği (nearness)
@@ -235,22 +247,47 @@
   function attachNative(n) {
     if (natTimer) clearInterval(natTimer);
     nativeMode = true; running = true;
-    el.idle.hidden = false; el.snap.disabled = true;
-    const idleTxt = el.idle.querySelector('div'); if (idleTxt) idleTxt.innerHTML = 'Arka planda çalışıyor.<br>Ekranı kapatıp telefonu cebinize koyabilirsiniz.';
-    el.go.textContent = 'Durdur'; el.go.classList.add('stop');
-    setSay('Dinleniyor…'); setStatus('Çalışıyor (arka plan servisi)');
-    if (window.UmayVoice && S.natural) UmayVoice.load(voiceStatus);   // sesli komut cevapları için doğal ses
+    el.idle.hidden = true; el.snap.disabled = true; goBtn(true);
+    setStatus('');
+    if (window.UmayVoice && S.natural) UmayVoice.load(voiceStatus);   // cevaplar için doğal ses
+    previewLoop(n);
+    let lastSay = null;
     let bad = 0;
     natTimer = setInterval(async () => {
       try {
         const st = await n.serviceStatus();
-        if (st.say) setSay(st.say, /^Dikkat/.test(st.say));
+        if (st.say && st.say !== lastSay) { lastSay = st.say; if (!(window.UmayCmd && UmayCmd.active)) setSay(st.say, /^(Dikkat|Durun)/.test(st.say), 'umay'); }
+        if (st.alerts !== alerts) { alerts = !!st.alerts; emit('alerts', alerts); }
+        emit('nav', st.nav || null);
+        el.rateinfo.textContent = st.fps && previewOn ? st.fps.toFixed(1) + ' kare/sn' : '';
         el.sMs.textContent = st.ms + ' ms'; el.sFps.textContent = (st.fps || 0).toFixed(1) + ' kare/sn'; el.sEng.textContent = 'yerel ' + (st.info || '') + (st.depth ? ' · ' + st.depth : '');
         if (st.err) setStatus(st.err, true);
         if (!st.running && ++bad >= 3 && nativeMode) { stop(true); setStatus(st.err || 'Servis durdu.', true); }
         else if (st.running) bad = 0;
       } catch (e) {}
-    }, 800);
+    }, 600);
+  }
+
+  /* Servisin kamera görüntüsünü ekranda gösterir (tanıtım ve prototip için). Uygulama arka plandayken istenmez, pil harcamaz. */
+  let previewOn = false;
+  async function previewLoop(n) {
+    if (previewOn) return; previewOn = true; let seq = -1, seen = false;
+    while (nativeMode && running) {
+      if (document.hidden || !S.preview) { el.live.hidden = true; clearOverlay(); el.idle.hidden = document.hidden || S.preview; if (!el.idle.hidden) idleText('Kamera çalışıyor, görüntü kapalı.'); await new Promise((r) => setTimeout(r, 500)); continue; }
+      const t0 = performance.now();
+      try {
+        const f = await n.frame({ seq });
+        if (f.b64) { seq = f.seq; el.live.src = 'data:image/jpeg;base64,' + f.b64; el.live.hidden = false; el.idle.hidden = true; seen = true; await el.live.decode().catch(() => {}); drawNative(JSON.parse(f.boxes || '[]')); }
+        else if (!seen) { el.idle.hidden = false; idleText('Kamera açılıyor…'); }
+      } catch (e) {}
+      await new Promise((r) => setTimeout(r, Math.max(16, 90 - (performance.now() - t0))));
+    }
+    previewOn = false; el.live.hidden = true; el.live.removeAttribute('src'); clearOverlay();
+  }
+  function idleText(t) { el.idle.querySelector('p').textContent = t; }
+  function drawNative(b) {
+    const vw = el.live.naturalWidth || 3, vh = el.live.naturalHeight || 4;
+    paint(b.map((o) => ({ x: o.x * vw, y: o.y * vh, w: o.w * vw, h: o.h * vh, near: o.near, label: o.n + ' %' + o.s })), vw, vh);
   }
 
   (async () => {
@@ -277,10 +314,7 @@
       if (window.UmayVoice && S.natural) UmayVoice.load(voiceStatus);   // nesne modeli yüklendikten sonra (bellek için sırayla)
       speaker = new C.Speaker({ repeatMs: S.rep * 1000, nearThr: NEAR });
       running = true; tFps = performance.now(); frames = 0; el.idle.hidden = true; el.snap.disabled = false;
-      el.go.textContent = 'Durdur'; el.go.classList.add('stop');
-      setStatus(trVoice || !('speechSynthesis' in window) ? 'Çalışıyor' : 'Çalışıyor (Türkçe ses bulunamadı, varsayılan ses kullanılıyor)');
-      setSay('Dinleniyor…'); wake(); loop();
-      speak('UMAY hazır', false);
+      goBtn(true); setStatus(''); wake(); loop();
     } catch (e) {
       setStatus(friendly(e), true); stop(true);
     } finally { el.go.disabled = false; }
@@ -296,7 +330,6 @@
     if (nativeMode) {
       nativeMode = false; if (natTimer) { clearInterval(natTimer); natTimer = null; }
       const n = NAT(); if (n) { try { n.stopService(); } catch (e) {} }
-      const idleTxt = el.idle.querySelector('div'); if (idleTxt) idleTxt.innerHTML = 'Kamerayı çevrenize doğrultun.<br>Başlat\'a dokununca algılama ve sesli uyarı açılır.';
     }
     running = false;
     if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; el.video.srcObject = null;
@@ -305,16 +338,35 @@
     if (window.UmayVoice) UmayVoice.stop();
     speaking = false; speakingUrgent = false; speakUntil = 0;
     clearOverlay(); el.idle.hidden = false; el.snap.disabled = true;
-    el.go.textContent = 'Başlat'; el.go.classList.remove('stop'); setSay('Durduruldu');
+    goBtn(false); idleText('Kamera kapalı. Sağ üstteki güç düğmesiyle açabilirsiniz.'); setSay('Kamera kapatıldı'); el.rateinfo.textContent = '';
+    alerts = false; emit('alerts', false); emit('nav', null);
     if (!keepStatus) setStatus('');
   }
   el.go.addEventListener('click', () => { running ? stop() : start(); });
 
+  let ensureP = null;
   /* sesli komut modülü (voice-cmd.js) için küçük köprü */
   window.UmayApp = {
     running: () => running,
     rate: () => S.rate,
-    show: (t) => setSay(t),
+    show: (t, who) => setSay(t, false, who),
+    introAlways: () => !!S.introAlways,
+    alertsOn: () => alerts,
+    /* Kamera/servis kapalıysa açar; hazır olunca true döner. */
+    ensure: () => {
+      if (running) return Promise.resolve(true);
+      if (!ensureP) ensureP = (async () => {
+        await start(); const n = NAT();
+        if (nativeMode && n) for (let i = 0; i < 40; i++) { const st = await n.serviceStatus().catch(() => ({})); if (st.running) return true; if (st.err) return false; await new Promise((r) => setTimeout(r, 100)); }
+        return running && !nativeMode;
+      })().catch(() => false).finally(() => { ensureP = null; });
+      return ensureP;
+    },
+    setAlerts: async (on) => {
+      if (nativeMode) { try { await NAT().setAlerts({ on }); } catch (e) { return; } }
+      if (on && speaker) speaker.tracks.clear();
+      alerts = on; emit('alerts', on);
+    },
     status: (t, err) => setStatus(t, err),
     say: (t, cb) => { const p = S.speakOn; S.speakOn = true; try { return speak(t, false, cb); } finally { S.speakOn = p; } },
     /* Sesli ayar değiştirme: what = rate | rep | thr (dir>0: hızlı/sık/hassas), vib | contrast | big | volkey (on: true/false) */
@@ -356,7 +408,7 @@
           frames++; tickN++;
           el.sMs.textContent = Math.round(ms) + ' ms';
           const now = performance.now();
-          if (now - tFps >= 1000) { el.sFps.textContent = (frames * 1000 / (now - tFps)).toFixed(1) + ' kare/sn'; frames = 0; tFps = now; }
+          if (now - tFps >= 1000) { el.sFps.textContent = el.rateinfo.textContent = (frames * 1000 / (now - tFps)).toFixed(1) + ' kare/sn'; frames = 0; tFps = now; }
         }
       } catch (e) { setStatus('Algılama hatası: ' + (e.message || e), true); await new Promise(r => setTimeout(r, 800)); }
       const wait = Math.max(0, 1000 / S.fps - (performance.now() - t0));
@@ -365,18 +417,19 @@
   }
 
   function handleSpeech(dets) {
+    if (!alerts) return;
     if (window.UmayCmd && window.UmayCmd.active) return;   // sesli komut konuşması sürerken nesne uyarısı okunmaz
     const now = performance.now();
     const cands = C.candidates(dets, cfg.classes, el.video.videoWidth, el.video.videoHeight, NEAR);
     speaker.repeatMs = S.rep * 1000;
     const ready = speaker.update(cands, now);
-    if (!ready.length) { if (!cands.length && !isSpeaking()) setSay('Dinleniyor…'); return; }
+    if (!ready.length) { if (!cands.length && !isSpeaking()) setSay('Yol açık görünüyor'); return; }
     const urgent = ready[0].urgent;
     // Konuşma sürerken: yalnızca acil uyarı, ve yalnızca sıradan bir cümleyi böler. Acil cümle asla yarıda kesilmez.
     if (isSpeaking() && !(urgent && !speakingUrgent)) return;
     const top = urgent ? ready.slice(0, 1) : ready.slice(0, 2);   // acilde tek ve kısa cümle
     const text = top.map(C.phrase).join('. ');
-    setSay(text, urgent);
+    setSay(text, urgent, 'umay');
     if (speak(text, urgent) || !S.speakOn) {
       top.forEach(c => speaker.markSaid(c, now));
       if (urgent && S.vibrate && navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch (e) {} }

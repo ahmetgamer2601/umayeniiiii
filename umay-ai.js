@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite'];
-  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'agent', 'look', 'share', 'stop_share', 'read_notifications', 'chat', 'help', 'cancel'];
+  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'agent', 'look', 'share', 'stop_share', 'read_notifications', 'threat_on', 'threat_off', 'nav_stop', 'nav_info', 'chat', 'help', 'cancel'];
   const SCHEMA = {
     type: 'OBJECT',
     properties: {
@@ -27,7 +27,8 @@ Her cümle için JSON ile TEK bir eylem seç:
 - open_app: uygulama aç. app = uygulama adı.
 - volume: direction = 1 (sesi aç/artır) ya da -1 (kıs/azalt).
 - time, date, battery: saat, tarih, pil durumu.
-- navigate: yol tarifi/navigasyon. destination = gidilecek yer.
+- navigate: kullanıcı bir yere gitmek istiyor. destination = yerin adı, eksiz ve düzgün yazılmış ("Kızılay'a" -> "Kızılay", "en yakın eczaneye" -> "eczane"). nav_stop: navigasyonu kapat. nav_info: ne kadar kaldı, nereye döneceğim.
+- threat_on: tehdit modunu aç; kullanıcı çevredeki engellerin/nesnelerin sürekli söylenmesini istiyor. threat_off: bu uyarıları kapat.
 - translate: çeviri. text = çevrilecek metin (kullanıcı söylemediyse boş bırak), target_language = hedef dilin Türkçe adı (ör. "İngilizce"), target_code = BCP-47 kodu (ör. "en"), reply = SADECE çeviri metni.
 - whatsapp: WhatsApp ile mesaj. name = kişi, text = mesaj metni (söylenmediyse boş).
 - search: bir uygulamada arama (YouTube, Spotify, Google, Harita, Trendyol). app = uygulama, query = aranacak şey.
@@ -93,12 +94,16 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
     } finally { clearTimeout(tm); }
   }
   U.transcribe = async function (b64, names) {
+    try { return await whisper('whisper-large-v3', b64, names); }
+    catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; return whisper('whisper-large-v3-turbo', b64, names); }
+  };
+  async function whisper(model, b64, names) {
     if (!U.gkey) throw new Error('groq anahtarı yok');
     const bin = atob(b64); const arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     const fd = new FormData();
     fd.append('file', new Blob([arr], { type: 'audio/wav' }), 'rec.wav');
-    fd.append('model', 'whisper-large-v3-turbo'); fd.append('language', 'tr'); fd.append('temperature', '0'); fd.append('response_format', 'json');
-    if (names) fd.append('prompt', ('Telefona verilen Türkçe komut. Rehber isimleri: ' + names).slice(0, 500));
+    fd.append('model', model); fd.append('language', 'tr'); fd.append('temperature', '0'); fd.append('response_format', 'json');
+    fd.append('prompt', ('Umay, tehdit modunu aç. En yakın eczaneye gitmek istiyorum. Önümde ne var? Neredeyim? Saat kaç? ' + (names ? 'Ahmet\'i ara, mesaj gönder. İsimler: ' + names : '')).slice(0, 420));
     const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 8000);
     try {
       const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', signal: ctl.signal, headers: { Authorization: 'Bearer ' + U.gkey }, body: fd });
@@ -108,7 +113,7 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
       if (/^(altyazı|izlediğiniz için|abone ol|teşekkürler\.?$)/i.test(t) && t.length < 40) t = '';   // sessizlikte Whisper'ın bilinen uydurma cümleleri
       return t;
     } finally { clearTimeout(tm); }
-  };
+  }
 
   async function runModel(model, contents, opt, valid) {
     if (model.indexOf('groq:') === 0) {
@@ -161,9 +166,10 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
   }
 
   /* text: kullanıcının söylediği cümle. Döner: {action, name, text, ..., reply} */
-  U.ask = async function (text) {
+  U.ask = async function (text, alts) {
     if (!U.key && !U.gkey) throw new Error('anahtar yok');
-    const contents = U.history.slice(-14).concat([{ role: 'user', parts: [{ text }] }]);
+    const other = (alts || []).filter((a) => a && a !== text).slice(0, 4);
+    const contents = U.history.slice(-14).concat([{ role: 'user', parts: [{ text: other.length ? text + '\n(Tanıyıcının diğer tahminleri: ' + other.join(' | ') + ')' : text }] }]);
     try {
       const r = await hedged(modelOrder(), contents, { sys: SYS, schema: SCHEMA, tokens: 450 }, (x) => x && ACTIONS.includes(x.action));
       U.history.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: r.reply || ('[' + r.action + ']') }] });

@@ -31,6 +31,9 @@ if (!m.includes('.UmayAccessService')) m = m.replace('</application>', `    <ser
         </service>
     </application>`);
 if (!m.includes('android:screenOrientation')) m = m.replace('<activity', '<activity\n            android:screenOrientation="portrait"');
+// Kişisel veriler (acil kişi, kayıtlı yerler, komut kaydı) bulut yedeğine gitmesin; şifresiz bağlantı kapalı
+m = m.replace(/android:allowBackup="true"/, 'android:allowBackup="false"');
+if (!m.includes('usesCleartextTraffic')) m = m.replace('<application', '<application\n        android:usesCleartextTraffic="false"');
 writeFileSync(p, m);
 console.log('AndroidManifest güncellendi');
 
@@ -38,7 +41,7 @@ const dir = 'android/app/src/main/java/com/umay/gozluk';
 if (!existsSync(dir)) throw new Error('Java klasörü yok: ' + dir + ' (appId com.umay.gozluk olmalı)');
 copyFileSync('native/UmayNativePlugin.java', dir + '/UmayNativePlugin.java');
 copyFileSync('native/MainActivity.java', dir + '/MainActivity.java');
-for (const f of ['UmayAccessService', 'UmayDepth', 'UmaySos', 'UmayWa', 'UmayNotifService', 'UmayService', 'UmayDetector', 'UmaySpeaker']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
+for (const f of ['UmayAccessService', 'UmayDepth', 'UmaySos', 'UmayWa', 'UmayNotifService', 'UmayService', 'UmayDetector', 'UmaySpeaker', 'UmayVad', 'UmayNav', 'UmayRoute']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
 console.log('Yerel eklenti kopyalandı');
 
 // Gradle: ONNX Runtime, CameraX, servis yaşam döngüsü; ONNX Runtime en az Android 7 (API 24) ister

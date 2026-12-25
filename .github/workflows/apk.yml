@@ -3,6 +3,9 @@ name: UMAY APK
 on:
   workflow_dispatch:        # GitHub > Actions > "UMAY APK" > Run workflow ile elle başlatılır
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,7 +22,10 @@ jobs:
           java-version: 17
 
       - name: Paketleri kur
-        run: npm install
+        run: npm ci
+
+      - name: Testler (komut anlama, ses kayıtları)
+        run: npm test
 
       - name: Derinlik modelini indir (Depth Anything V2 Small, Apache-2.0; olmazsa devam)
         continue-on-error: true
