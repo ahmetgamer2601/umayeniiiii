@@ -7,6 +7,7 @@
 // ===========================
 #include "board_config.h"
 #include "ESP32_OV5640_AF.h"
+#include "hoparlor.h"
 
 // ===========================
 // ESP32'nin kendi oluşturacağı Wi-Fi bilgileri
@@ -34,6 +35,7 @@ void setup() {
   Serial.setDebugOutput(true);
   Serial.println();
   Serial.println(psramFound() ? "PSRAM var" : "PSRAM YOK: Tools > PSRAM ayarini kontrol edin");
+  hoparlorBaslat();  // kameradan once: kamera acilmasa da hoparlor denenebilsin
 
   camera_config_t config;
   config.ledc_channel = LEDC_CHANNEL_0;
@@ -135,6 +137,7 @@ void setup() {
   Serial.println("Kamera Wi-Fi agi basariyla acildi!");
 
   startCameraServer();
+  hoparlorAgBaslat();
 
   Serial.print("Camera Ready! Use 'http://");
   Serial.print(WiFi.softAPIP());

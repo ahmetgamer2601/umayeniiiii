@@ -415,6 +415,7 @@
       if (/kontrast/.test(t)) return tn('contrast', 0, !/kapat|kapa|kes/.test(t));
       if (/(buyuk yazi|yazilari buyut|yaziyi buyut)/.test(t)) return tn('big', 0, !/kapat|kapa|kes/.test(t));
       if (/yazilari kucult|yaziyi kucult/.test(t)) return tn('big', 0, false);
+      if (/^(ses\w*|konusma\w*) (artik )?((gozluk\w*|telefon\w*)( hoparlor\w*)?|hoparlor\w*) (ver|al|cikar|gelsin|ciksin|gecir|aktar|olsun|duyayim)$|^(gozluk\w*|telefon\w*|hoparlor\w*) konus$|^gozluk hoparlor\w* (ac|kapat|kapa|kullan)$/.test(t)) return tn('out', 0, !/telefon|kapat|kapa/.test(t));
       if (/ses tusu/.test(t) && /(kapat|kapa|kes|ac)/.test(t)) return tn('volkey', 0, !/kapat|kapa|kes/.test(t));
       if (/(daha )?yavas konus|konusmayi yavaslat|yavaslat/.test(t)) return tn('rate', -1);
       if (/(daha )?hizli konus|konusmayi hizlandir|hizlandir/.test(t)) return tn('rate', 1);

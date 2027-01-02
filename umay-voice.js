@@ -122,7 +122,7 @@
   }
 
   /* ---------- hazır kayıtlar (voices/): model yüklenmeden, anında doğal ses ---------- */
-  let clips = null, audio = null;
+  let clips = null, audio = null;      // Android'de kaydı yerel taraf çalar: gözlük hoparlörü bağlıysa ses oradan çıkar
   fetch('voices/index.txt').then((r) => (r.ok ? r.text() : '')).then((t) => {
     clips = new Map(); t.split('\n').forEach((l) => { const k = l.lastIndexOf('|'); if (k > 0) clips.set(l.slice(0, k), l.slice(k + 1).trim()); });
   }).catch(() => {});
@@ -130,10 +130,18 @@
   function clip(text, onend) {
     const f = clips && clips.get(text); if (!f || !/^[0-9a-f]+\.ogg$/.test(f)) return false;
     V.stop();
+    const n = NAT();
+    if (n && n.speak) {
+      const id = nextId++; cur = { id, onend, native: true };
+      n.speak({ text, lang: 'tr', clipOnly: true }).then(() => endNative(id), () => { if (cur && cur.id === id) { cur = null; web(f, onend); } });
+      return true;
+    }
+    web(f, onend); return true;
+  }
+  function web(f, onend) {
     const a = audio = new Audio('voices/' + f); let d = false;
     const end = () => { if (d || audio !== a) return; d = true; audio = null; if (onend) onend(); };
     a.onended = end; a.onerror = end; a.play().catch(end);
-    return true;
   }
 
   /* Cümleyi seslendir. Kabul edilirse true döner (onend bittiğinde çağrılır); false ise çağıran başka ses kullanmalı. */

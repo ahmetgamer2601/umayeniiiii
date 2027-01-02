@@ -469,6 +469,7 @@ public class UmayNativePlugin extends Plugin {
 
     @Override
     public void load() {
+        UmaySes.start(getContext());
         final Context app = getContext().getApplicationContext();
         UmayRoute.opener = new UmayRoute.Opener() {
             @Override public java.net.HttpURLConnection open(java.net.URL u) throws java.io.IOException { return UmayNet.open(app, u); }
@@ -619,6 +620,7 @@ public class UmayNativePlugin extends Plugin {
     private TextToSpeech xtts;
     private boolean xttsReady = false;
     private int xseq = 0;
+    private volatile int xgen = 0;                      // gözlük için üretilen sözün voiceGen değeri
     private final Map<String, PluginCall> xpending = new ConcurrentHashMap<String, PluginCall>();
 
     private java.util.HashMap<String, String> clipIdx = null;
@@ -656,6 +658,27 @@ public class UmayNativePlugin extends Plugin {
                 o.close(); in.close();
             }
             stopSpeakNow();
+            if (UmaySes.ready()) { playEsp(call, f); return true; }
+            return playPhone(call, f);
+        } catch (Exception e) { mp = null; mpCall = null; return false; }
+    }
+
+    /** Dosyayı gözlük hoparlöründen çalar; hiç çalınamazsa telefondan. */
+    private void playEsp(final PluginCall call, final java.io.File f) {
+        final int gen = voiceGen.get();
+        espSay = UmaySes.play(java.util.Collections.singletonList(f), false, android.media.AudioAttributes.USAGE_MEDIA, new UmaySes.Son() {
+            @Override public void son(int r) {
+                boolean wav = f.getName().endsWith(".wav");
+                if (wav) f.delete();
+                if (r != UmaySes.CALINAMADI || gen != voiceGen.get()) call.resolve();
+                else if (wav) speakPhone(call);
+                else if (!playPhone(call, f)) call.resolve();
+            }
+        });
+    }
+
+    private boolean playPhone(final PluginCall call, java.io.File f) {
+        try {
             final android.media.MediaPlayer m = new android.media.MediaPlayer();
             mp = m;
             mpCall = call;
@@ -677,6 +700,9 @@ public class UmayNativePlugin extends Plugin {
         voiceGen.incrementAndGet();
         android.media.AudioTrack tr = voiceTrack;
         if (tr != null) try { tr.pause(); tr.flush(); } catch (Exception e) { }
+        UmayEspLink.Say g = espSay;
+        espSay = null;
+        if (g != null) g.cancel();
         android.media.MediaPlayer m = mp;
         PluginCall c = mpCall;
         mp = null; mpCall = null;
@@ -690,6 +716,7 @@ public class UmayNativePlugin extends Plugin {
     private final java.util.concurrent.ExecutorService voiceExec = java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicInteger voiceGen = new java.util.concurrent.atomic.AtomicInteger();      // her yeni söz ya da kesme artırır
     private volatile android.media.AudioTrack voiceTrack = null;
+    private volatile UmayEspLink.Say espSay = null;     // gözlük hoparlöründen çalan söz
     private UmayTts voice = null;                       // yalnızca voiceExec içinde kullanılır
     private static final UmayTts.Stop NEVER = new UmayTts.Stop() { @Override public boolean now() { return false; } };
 
@@ -778,8 +805,34 @@ public class UmayNativePlugin extends Plugin {
                 finally { UmayTts.busy = false; q.add(end); }
             }
         });
-        new Thread(new Runnable() { @Override public void run() { playVoice(call, q, end, gen, t0, err); } }, "umay-ses").start();
+        final boolean esp = UmaySes.ready();
+        new Thread(new Runnable() { @Override public void run() { if (esp) playVoiceEsp(call, q, end, gen, t0, err); else playVoice(call, q, end, gen, t0, err); } }, "umay-ses").start();
     }
+
+    /** playVoice'un gözlük hoparlörü karşılığı; bağlantı koparsa söz telefondan sürer. */
+    private void playVoiceEsp(PluginCall call, java.util.concurrent.LinkedBlockingQueue<short[]> q, short[] end, int gen, long t0, String[] err) {
+        UmayEspLink.Say s = UmaySes.say(false, android.media.AudioAttributes.USAGE_MEDIA);
+        int first = -1;
+        try {
+            synchronized (this) { if (gen != voiceGen.get()) s.cancel(); else espSay = s; }      // kesme isteği tam bu arada gelmiş olabilir
+            boolean go = true;
+            for (short[] a; go && (a = q.take()) != end && gen == voiceGen.get();) {
+                if (first < 0) first = (int) ((System.nanoTime() - t0) / 1000000L);
+                go = s.write(a, 0, a.length, UmayTts.SR);
+            }
+            if (go && gen == voiceGen.get()) s.finish();
+        } catch (Throwable e) { err[0] = String.valueOf(e); }
+        finally {
+            s.close();
+            synchronized (this) { if (espSay == s) espSay = null; }
+        }
+        if (first < 0 && err[0] != null) { call.reject(err[0]); return; }
+        JSObject r = new JSObject(); r.put("first", first); call.resolve(r);
+    }
+
+    /** Ses şu an nereden çıkıyor? Ayar ekranı gösterir. */
+    @PluginMethod
+    public void audioOut(PluginCall call) { JSObject r = new JSObject(); r.put("glasses", UmaySes.ready()); call.resolve(r); }
 
     private void playVoice(PluginCall call, java.util.concurrent.LinkedBlockingQueue<short[]> q, short[] end, int gen, long t0, String[] err) {
         android.media.AudioTrack tr = null;
@@ -854,8 +907,17 @@ public class UmayNativePlugin extends Plugin {
     private void finishX(String id, String err) {
         PluginCall c = xpending.remove(id);
         if (c == null) return;
+        if (id.startsWith("g")) {                          // gözlük için dosyaya üretildi
+            java.io.File f = ttsFile(id);
+            if (xgen != voiceGen.get()) { f.delete(); c.resolve(); return; }      // üretilirken kesildi
+            if (err == null && f.length() > 44) playEsp(c, f);
+            else { f.delete(); speakPhone(c); }
+            return;
+        }
         if (err != null) c.reject(err); else c.resolve();
     }
+
+    private java.io.File ttsFile(String id) { return new java.io.File(getContext().getCacheDir(), "sesx_" + id + ".wav"); }
 
     private void doSpeak(PluginCall call) {
         String text = call.getString("text", "");
@@ -867,6 +929,19 @@ public class UmayNativePlugin extends Plugin {
             call.reject("Bu dilde Android sesi yok: " + lang);
             return;
         }
+        if (UmaySes.ready()) {
+            stopSpeakNow();
+            xgen = voiceGen.get();
+            String g = "g" + (++xseq);
+            xpending.put(g, call);
+            if (xtts.synthesizeToFile(text, null, ttsFile(g), g) == TextToSpeech.SUCCESS) return;
+            xpending.remove(g);
+        }
+        speakPhone(call);
+    }
+
+    private synchronized void speakPhone(PluginCall call) {
+        String text = call.getString("text", "");
         String id = "x" + (++xseq);
         xpending.put(id, call);
         int rr = xtts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
@@ -1131,6 +1206,7 @@ public class UmayNativePlugin extends Plugin {
     @PluginMethod
     public void setPref(PluginCall call) {
         getContext().getSharedPreferences("umay", Context.MODE_PRIVATE).edit().putBoolean(call.getString("key", "x"), Boolean.TRUE.equals(call.getBoolean("value", false))).apply();
+        if (UmaySes.PREF.equals(call.getString("key"))) UmaySes.changed();
         call.resolve();
     }
 

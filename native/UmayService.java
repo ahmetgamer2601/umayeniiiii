@@ -125,6 +125,8 @@ public class UmayService extends LifecycleService {
     private MediaPlayer mp;
     private final LinkedList<File> clipQueue = new LinkedList<File>();
     private final Object clipLock = new Object();
+    private UmayEspLink.Say espSay;                   // gözlük hoparlöründen çalan söz (clipLock ile)
+    private volatile String espText = "";             // gözlük için Android sesiyle üretilmekte olan cümle
 
     private static double nowMs() {
         return System.nanoTime() / 1e6;
@@ -134,6 +136,7 @@ public class UmayService extends LifecycleService {
     public void onCreate() {
         super.onCreate();
         inst = this;
+        UmaySes.start(this);
         camExec = Executors.newSingleThreadExecutor();
         workExec = Executors.newSingleThreadExecutor();
         detExec = Executors.newSingleThreadExecutor();
@@ -253,8 +256,8 @@ public class UmayService extends LifecycleService {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                     tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                         @Override public void onStart(String id) { }
-                        @Override public void onDone(String id) { ended(id); }
-                        @Override @SuppressWarnings("deprecation") public void onError(String id) { ended(id); }
+                        @Override public void onDone(String id) { if (id.startsWith("g")) playTts(id); else ended(id); }
+                        @Override @SuppressWarnings("deprecation") public void onError(String id) { if (id.startsWith("g")) playTts(id); else ended(id); }
                         @Override public void onStop(String id, boolean interrupted) { if (!interrupted) ended(id); }
                     });
                     ttsReady = true;
@@ -323,13 +326,51 @@ public class UmayService extends LifecycleService {
             speaking = true;
             speakingUrgent = urgent;
             speakUntil = nowMs() + files.size() * 4500 + 1500;
-            playNextLocked(id);
+            if (UmaySes.ready()) playEspLocked(id, files, urgent);
+            else playNextLocked(id);
         }
         return true;
     }
 
+    /** Dosyaları gözlük hoparlöründen çalar; hiç çalınamazsa telefona döner. */
+    private void playEspLocked(final String id, final List<File> files, final boolean urgent) {
+        clipQueue.clear();
+        speakUntil += 3000;
+        espSay = UmaySes.play(files, urgent, AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, new UmaySes.Son() {
+            @Override
+            public void son(int r) {
+                synchronized (clipLock) {
+                    if (!id.equals(curUtt) || !speaking) return;
+                    if (r != UmaySes.CALINAMADI) { ended(id); return; }
+                    if (id.startsWith("c")) { clipQueue.addAll(files); playNextLocked(id); return; }
+                }
+                speakPhone(espText, urgent);
+            }
+        });
+    }
+
+    private File ttsFile(String id) { return new File(getCacheDir(), "ses_" + id + ".wav"); }
+
+    /** Android sesi cümleyi dosyaya yazdı (ya da yazamadı): gözlükten çal. */
+    private void playTts(String id) {
+        final File f = ttsFile(id);
+        synchronized (clipLock) {
+            if (!id.equals(curUtt) || !speaking) { f.delete(); return; }
+            List<File> one = new ArrayList<File>();
+            one.add(f);
+            speakUntil = nowMs() + espText.length() * 110 / Math.max(0.5, rate) + 1500;
+            playEspLocked(id, one, speakingUrgent);
+        }
+    }
+
+    private void cleanTts() {
+        File[] l = getCacheDir().listFiles();
+        if (l != null) for (File f : l) if (f.getName().startsWith("ses_g") && !f.getName().equals("ses_" + curUtt + ".wav")) f.delete();
+    }
+
     private void stopClipsLocked() {
         clipQueue.clear();
+        if (espSay != null) { espSay.cancel(); espSay = null; }
         if (mp != null) {
             try { mp.setOnCompletionListener(null); mp.setOnErrorListener(null); mp.stop(); } catch (Exception e) { }
             try { mp.release(); } catch (Exception e) { }
@@ -381,6 +422,23 @@ public class UmayService extends LifecycleService {
     private boolean speakNow(String text, boolean urgent) {
         if (!ttsReady || tts == null) return false;
         synchronized (clipLock) { stopClipsLocked(); }
+        if (UmaySes.ready()) {
+            try {
+                tts.stop();
+                String id = "g" + (++uttSeq);
+                curUtt = id;
+                espText = text;
+                speaking = true;
+                speakingUrgent = urgent;
+                speakUntil = nowMs() + 4000 + text.length() * 30;       // önce üretim; çalma süresi playTts'te eklenir
+                cleanTts();
+                if (tts.synthesizeToFile(text, null, ttsFile(id), id) == TextToSpeech.SUCCESS) return true;
+            } catch (Exception e) { }
+        }
+        return speakPhone(text, urgent);
+    }
+
+    private boolean speakPhone(String text, boolean urgent) {
         try {
             String id = "u" + (++uttSeq);
             curUtt = id;

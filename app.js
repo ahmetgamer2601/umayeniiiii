@@ -12,8 +12,8 @@
   };
 
   /* ---------- ayarlar ---------- */
-  el.contrast = $('contrast'); el.big = $('big'); el.preview = $('preview'); el.introAlways = $('introAlways'); el.live = $('live'); el.rateinfo = $('rateinfo'); el.src = $('src'); el.espRot = $('espRot'); el.espRotRow = $('espRotRow');
-  const DEF = { thr: 0.45, rep: 10, rate: 1.0, fps: 4, boxes: true, speakOn: true, vibrate: true, natural: true, contrast: false, big: false, preview: true, introAlways: false, src: 'phone', espRot: 0 };
+  el.contrast = $('contrast'); el.big = $('big'); el.preview = $('preview'); el.introAlways = $('introAlways'); el.live = $('live'); el.rateinfo = $('rateinfo'); el.src = $('src'); el.espRot = $('espRot'); el.espRotRow = $('espRotRow'); el.out = $('out');
+  const DEF = { thr: 0.45, rep: 10, rate: 1.0, fps: 4, boxes: true, speakOn: true, vibrate: true, natural: true, contrast: false, big: false, preview: true, introAlways: false, src: 'phone', espRot: 0, out: 'glasses' };
   let S = Object.assign({}, DEF);
   try { Object.assign(S, JSON.parse(localStorage.getItem('umay.settings') || '{}')); } catch (e) {}
   function saveS() { try { localStorage.setItem('umay.settings', JSON.stringify(S)); } catch (e) {} }
@@ -22,7 +22,7 @@
     el.boxes.checked = S.boxes; el.speakOn.checked = S.speakOn; el.vibrate.checked = S.vibrate; el.natural.checked = S.natural;
     el.preview.checked = !!S.preview; el.introAlways.checked = !!S.introAlways;
     el.contrast.checked = !!S.contrast; el.big.checked = !!S.big;
-    el.src.value = S.src; el.espRot.value = String(S.espRot); el.espRotRow.hidden = S.src !== 'esp32';
+    el.src.value = S.src; el.espRot.value = String(S.espRot); el.espRotRow.hidden = S.src !== 'esp32'; el.out.value = S.out;
     document.body.classList.toggle('hc', !!S.contrast); document.body.classList.toggle('big', !!S.big);
     el.vThr.textContent = Math.round(S.thr * 100) + '%'; el.vRep.textContent = S.rep + ' sn';
     el.vRate.textContent = Number(S.rate).toFixed(2) + '×'; el.vFps.textContent = S.fps;
@@ -42,6 +42,10 @@
   }
   el.src.addEventListener('change', srcChanged);
   el.espRot.addEventListener('change', srcChanged);
+  /* Ses çıkışı: gözlükteki hoparlör ya da telefon. Kararı yerel taraf verir; gözlük bağlı değilse ses hep telefondan gelir. */
+  async function setOut(v) { S.out = v; saveS(); syncUI(); const n = NAT(); if (n && n.setPref) { try { await n.setPref({ key: 'espSes', value: v !== 'phone' }); } catch (e) {} } }
+  const onGlasses = async () => { const n = NAT(); try { return !!(n && n.audioOut && (await n.audioOut()).glasses); } catch (e) { return false; } };
+  el.out.addEventListener('change', () => setOut(el.out.value));
   el.natural.addEventListener('change', () => {
     S.natural = el.natural.checked; saveS();
     if (window.UmayVoice) { UmayVoice.enabled = S.natural; if (S.natural && running) UmayVoice.load(voiceStatus); }
@@ -115,6 +119,7 @@
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     speaking = false;
     speak('Merhaba, sizi dinliyorum.', false);
+    if (NAT()) { onGlasses().then((g) => setStatus(g ? 'Ses gözlükten veriliyor.' : S.out === 'phone' ? 'Ses telefondan veriliyor.' : 'Gözlük hoparlörü bağlı değil, ses telefondan veriliyor.')); return; }
     if (useNatural) setStatus('Doğal ses (çevrimdışı) kullanılıyor.');
     else if (V && S.natural && V.loading) setStatus('Doğal ses yükleniyor, şimdilik telefonun sesi: ' + (trVoice ? trVoice.name : 'varsayılan'));
     else setStatus(trVoice ? 'Türkçe ses: ' + trVoice.name : 'Telefonda Türkçe ses bulunamadı; ayarlardan Türkçe ses paketini yükleyin.', !trVoice);
@@ -246,6 +251,7 @@
   /* ---------- Android arka plan servisi (ekran kapalıyken de çalışır) ---------- */
   const NAT = () => (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.UmayNative && Capacitor.Plugins.UmayNative.startService) ? Capacitor.Plugins.UmayNative : null;
   let nativeMode = false, natTimer = null;
+  if (NAT()) setOut(S.out);                   // yerel taraf ayarı bilsin
   async function startNative(n) {
     setStatus('Arka plan servisi açılıyor…');
     await n.startService({ thr: S.thr, rep: S.rep, fps: S.fps, rate: S.rate, vibrate: S.vibrate, src: S.src, espRot: S.espRot });
@@ -399,6 +405,11 @@
       else if (what === 'big') { S.big = !!on; msg = on ? 'Büyük yazı açıldı.' : 'Büyük yazı kapatıldı.'; }
       else if (what === 'fall') { try { await NAT().setPref({ key: 'fall', value: !!on }); } catch (e) {} msg = on ? 'Düşme algılama açıldı.' : 'Düşme algılama kapatıldı.'; }
       else if (what === 'shake') { try { await NAT().setPref({ key: 'shake', value: !!on }); } catch (e) {} msg = on ? 'Sallayınca acil durum açıldı.' : 'Sallayınca acil durum kapatıldı.'; }
+      else if (what === 'out') {
+        await setOut(on ? 'glasses' : 'phone');
+        if (on) for (let i = 0; i < 15 && !(await onGlasses()); i++) await new Promise((r) => setTimeout(r, 200));      // bağlanması için en çok 3 sn
+        msg = !on ? 'Ses artık telefondan gelecek.' : (await onGlasses()) ? 'Ses artık gözlükten gelecek.' : 'Gözlük hoparlörü bağlı değil. Bağlanınca ses oradan gelecek.';
+      }
       else if (what === 'volkey') { try { await NAT().setPref({ key: 'volkey', value: !!on }); } catch (e) {} msg = on ? 'Ses tuşuna iki kez basınca dinleme açıldı.' : 'Ses tuşuyla dinleme kapatıldı.'; }
       saveS(); syncUI(); if (speaker) speaker.repeatMs = S.rep * 1000;
       try { const n = NAT(); if (n && running) await n.tuneService({ thr: S.thr, rep: S.rep, fps: S.fps, rate: S.rate, vibrate: S.vibrate }); } catch (e) {}

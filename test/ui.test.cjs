@@ -32,6 +32,8 @@ function phone(frame) {
     navFind: async (o) => { log.push([T(), 'yer', o.q, o.tag]); await wait(900); return { found: true, list: [{ name: 'Şifa Eczanesi', addr: 'Atatürk Bulvarı', lat: 39.92, lon: 32.85, dist: 260 }, { name: 'Merkez Eczanesi', addr: '', lat: 39.93, lon: 32.85, dist: 480 }] }; },
     navStart: async (o) => { log.push([T(), 'rota', o.name]); await wait(400); P.nav = { name: o.name, remain: 480, toNext: 120, total: 480, eta: 436, mod: 'right', action: 'sağa dönün', street: 'Ziya Gökalp Caddesi', acc: 5, fixAge: 300 }; return { total: 480, seconds: 436, turns: 3, street: 'Atatürk Bulvarı' }; },
     navStop: async () => { const was = !!P.nav; P.nav = null; return { was }; }, navSummary: async () => ({ on: !!P.nav, texts: ['Hedefe dört yüz elli metre kaldı.', 'Yüz yirmi metre düz yürüyün.', 'Ardından sağa dönün.'] }),
+    audioOut: async () => ({ glasses: !!P.glasses && P.out !== false }),
+    setPref: async ({ key, value }) => { log.push([T(), 'tercih', key, value]); if (key === 'espSes') P.out = value; },
     getSos: async () => ({ name: 'Annem', number: '1' }), sosCancel: async () => { const was = !!P.sosWait; P.sosWait = false; if (was) log.push([T(), 'SOS iptal']); return { was }; }, requestAll: async () => { log.push([T(), 'izinler']); }, takeLaunchTalk: async () => ({ talk: false }), location: async () => ({ found: true, lat: 39.9, lng: 32.8, address: '' }), accessStatus: async () => ({ enabled: true }), hideApp: async () => {}, whatsappSend: async (o) => { log.push([T(), 'whatsapp', o.text, o.number]); return { sent: true }; }, sosNow: async () => { log.push([T(), 'SOS']); return { code: 0, name: 'Annem' }; }
   };
   window.addEventListener('DOMContentLoaded', () => { const f = window.UmayApp.say; window.UmayApp.say = (t, cb) => { log.push([T(), 'antalia', t, P.muted]); return f(t, cb); }; });
@@ -100,7 +102,12 @@ let bad = 0; const ok = (b, m, x) => { console.log((b ? '  tamam  ' : '  HATA   
     const t0 = Date.now(); await p.click('#talk'); await idle(p); ok(Date.now() - t0 < 1000, 'dinlerken dokununca vazgeçer');
     await p.evaluate(() => { LOG.length = 0; PH.fast = 6000; PH.script = ['neler yapabilirsin']; document.getElementById('talk').click(); }); await p.waitForFunction(() => document.body.dataset.state === 'speaking'); const t1 = Date.now(); await p.click('#talk'); await idle(p); ok(Date.now() - t1 < 1500, 'konuşurken dokununca hemen susar (' + (Date.now() - t1) + ' ms)');
     await p.evaluate(() => { PH.fast = 0; LOG.length = 0; }); await p.click('#sosbtn'); ok(!has(await p.evaluate(() => LOG), 'SOS'), 'acil düğmesi tek dokunuşta göndermez'); await p.click('#sosbtn'); await p.waitForTimeout(200); await idle(p); ok(has(await p.evaluate(() => LOG), 'SOS'), 'ikinci dokunuşta gönderir');
-    await p.click('#setbtn'); await p.waitForTimeout(200); await shot(p, '5-ayarlar'); ok(!p.errs.length, 'sayfa hatası yok', p.errs);
+    l = await talk(p, ['sesi telefondan ver']); ok(l.some((x) => x[1] === 'tercih' && x[2] === 'espSes' && x[3] === false) && has(l, 'klip', /telefondan gelecek/), 'ses çıkışı sesli komutla telefona alınır', l);
+    l = await talk(p, ['sesi gözlükten ver'], { glasses: true }); ok(l.some((x) => x[1] === 'tercih' && x[3] === true) && has(l, 'klip', /artık gözlükten gelecek/), 'ses çıkışı sesli komutla gözlüğe alınır', l);
+    await p.click('#setbtn'); await p.waitForTimeout(200); await p.evaluate(() => { LOG.length = 0; }); ok(await p.inputValue('#out') === 'glasses', 'ayarda gözlük hoparlörü seçili');
+    await p.click('#test'); await p.waitForTimeout(300); ok(has(await p.evaluate(() => LOG), 'klip', /sizi dinliyorum/) && /gözlükten/.test(await p.textContent('#status')), 'Sesi dene: ses yerel taraftan çıkar, nereden geldiği yazar', await p.textContent('#status'));
+    await p.selectOption('#out', 'phone'); ok(await p.evaluate(() => PH.out === false && JSON.parse(localStorage.getItem('umay.settings')).out === 'phone'), 'ayardan telefona geçilir ve hatırlanır'); await p.selectOption('#out', 'glasses'); await p.evaluate(() => document.getElementById('settings').scrollTo(0, 0));
+    await shot(p, '5-ayarlar'); ok(!p.errs.length, 'sayfa hatası yok', p.errs);
   };
   const intro = async () => {
     const p = await open(true); await p.waitForFunction(() => /tehdit modunu/.test(document.getElementById('introt').textContent)); await shot(p, '0-tanitim');

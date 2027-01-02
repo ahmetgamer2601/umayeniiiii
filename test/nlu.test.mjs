@@ -23,6 +23,8 @@ for (const [s, t] of [['navigasyonu kapat', 'navstop'], ['ne kadar kaldı', 'nav
   ['nerdeyim', 'where'], ['etrafımda ne var', 'look'], ['etrafi anlat', 'look'], ['Türkiye’nin başkenti neresi', 'unknown'], ['bana hayat hakkında bir şey anlat', 'unknown'], ['konumumu paylaş', 'share'], ['alarm kur', 'alarm'], ['iptal', 'cancel'], ['acil durum mesajı gönder', 'sos'],
   ['yürüyüş modunu aç', 'walk'], ['bugün günlerden ne', 'date'], ['neredeyın', 'where'], ['batarye kaç', 'battery']]) chk(s, { type: t });
 chk("Ahmet'i ara", { type: 'call', name: 'ahmet' });
+for (const q of ['sesi gözlükten ver', 'gözlükten konuş', 'ses artık gözlükten gelsin', 'sesi hoparlörden verir misin', 'gözlük hoparlörünü aç']) chk(q, { type: 'tune', what: 'out', on: true });
+for (const q of ['sesi telefondan ver', 'telefondan konuş', 'sesi telefonun hoparlöründen ver', 'gözlük hoparlörünü kapat']) chk(q, { type: 'tune', what: 'out', on: false });
 chk('anneme mesaj gönder neredeyim diye merak etme', { type: 'sms', name: 'anneme', text: 'neredeyim diye merak etme' });
 chk("Ahmet'e WhatsApp'tan mesaj at eve gidiyorum", { type: 'sms', wa: true, text: 'eve gidiyorum' });
 chk(['teyzem odunu aç', 'tehdit modunu aç'], { type: 'threat', on: true });

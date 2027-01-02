@@ -752,3 +752,9 @@ Sallayınca acil durum kapatıldı.|49bb07e6c1.ogg
 Acil durum kişisi ayarlı değil. Belirlemek için, acil durum kişisini belirle deyin.|8af52e225f.ogg
 Acil durum mesajı sekiz saniye içinde gönderilecek. İptal etmek için ekrandaki büyük düğmeye ya da bildirime dokunun.|5a5094d0dc.ogg
 Tehdit modunu açıp önünüzdeki engelleri söyleyebilir, sizi istediğiniz yere adım adım götürebilirim. Ayrıca yeni mesajlarınızı okuyabilir, konumunuzu yakınınızla paylaşabilir, kameraya bakıp önünüzde ne olduğunu, parayı, rengi ya da yazıyı söyleyebilir, birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, not alabilir, hava durumunu, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.|0101decfe6.ogg
+Ses gözlükten veriliyor.|d4afba3a84.ogg
+Ses telefondan veriliyor.|1b9b48e627.ogg
+Ses artık telefondan gelecek.|ffae634329.ogg
+Gözlük hoparlörü bağlı değil, ses telefondan veriliyor.|aec106c0bc.ogg
+Ses artık gözlükten gelecek.|bda2ba1633.ogg
+Gözlük hoparlörü bağlı değil. Bağlanınca ses oradan gelecek.|f3487bb6d5.ogg
