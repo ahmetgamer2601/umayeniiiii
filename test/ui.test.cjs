@@ -32,14 +32,15 @@ function phone(frame) {
     navFind: async (o) => { log.push([T(), 'yer', o.q, o.tag]); await wait(900); return { found: true, list: [{ name: 'Şifa Eczanesi', addr: 'Atatürk Bulvarı', lat: 39.92, lon: 32.85, dist: 260 }, { name: 'Merkez Eczanesi', addr: '', lat: 39.93, lon: 32.85, dist: 480 }] }; },
     navStart: async (o) => { log.push([T(), 'rota', o.name]); await wait(400); P.nav = { name: o.name, remain: 480, toNext: 120, total: 480, eta: 436, mod: 'right', action: 'sağa dönün', street: 'Ziya Gökalp Caddesi', acc: 5, fixAge: 300 }; return { total: 480, seconds: 436, turns: 3, street: 'Atatürk Bulvarı' }; },
     navStop: async () => { const was = !!P.nav; P.nav = null; return { was }; }, navSummary: async () => ({ on: !!P.nav, texts: ['Hedefe dört yüz elli metre kaldı.', 'Yüz yirmi metre düz yürüyün.', 'Ardından sağa dönün.'] }),
-    getSos: async () => ({ name: 'Annem', number: '1' }), requestAll: async () => { log.push([T(), 'izinler']); }, takeLaunchTalk: async () => ({ talk: false }), location: async () => ({ found: true, lat: 39.9, lng: 32.8, address: '' }), accessStatus: async () => ({ enabled: true }), hideApp: async () => {}, whatsappSend: async (o) => { log.push([T(), 'whatsapp', o.text, o.number]); return { sent: true }; }, sosNow: async () => { log.push([T(), 'SOS']); return { code: 0, name: 'Annem' }; }
+    getSos: async () => ({ name: 'Annem', number: '1' }), sosCancel: async () => { const was = !!P.sosWait; P.sosWait = false; if (was) log.push([T(), 'SOS iptal']); return { was }; }, requestAll: async () => { log.push([T(), 'izinler']); }, takeLaunchTalk: async () => ({ talk: false }), location: async () => ({ found: true, lat: 39.9, lng: 32.8, address: '' }), accessStatus: async () => ({ enabled: true }), hideApp: async () => {}, whatsappSend: async (o) => { log.push([T(), 'whatsapp', o.text, o.number]); return { sent: true }; }, sosNow: async () => { log.push([T(), 'SOS']); return { code: 0, name: 'Annem' }; }
   };
   window.addEventListener('DOMContentLoaded', () => { const f = window.UmayApp.say; window.UmayApp.say = (t, cb) => { log.push([T(), 'antalia', t, P.muted]); return f(t, cb); }; });
   window.Capacitor = { isNativePlatform: () => true, Plugins: { UmayNative: api } };
   const of = window.fetch; window.fetch = async (u, o) => {
     if (!String(u).startsWith('https://')) return of(u, o);
+    if (/open-meteo/.test(u)) { log.push([T(), 'hava', String(u)]); return new Response(JSON.stringify({ current: { temperature_2m: 5.4, weather_code: 61, wind_speed_10m: 10 }, daily: { weather_code: [61, 0], temperature_2m_max: [8, 12], temperature_2m_min: [-1, 3], precipitation_probability_max: [80, 0] } })); }
     if (!o || !o.body) return new Response('{}'); log.push([T(), 'yapay zeka', JSON.parse(o.body).contents.slice(-1)[0].parts.slice(-1)[0].text]); await wait(P.aiMs);
-    const a = P.ai || { action: 'chat', reply: 'Ankara, Türkiye\'nin başkentidir.' }; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(a) }] } }] }));
+    const a = (P.ais && P.ais.shift()) || P.ai || { action: 'chat', reply: 'Ankara, Türkiye\'nin başkentidir.' }; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(a) }] } }] }));
   };
 }
 let bad = 0; const ok = (b, m, x) => { console.log((b ? '  tamam  ' : '  HATA   ') + m + (b || x === undefined ? '' : ' → ' + JSON.stringify(x))); if (!b) bad++; };
@@ -83,6 +84,17 @@ let bad = 0; const ok = (b, m, x) => { console.log((b ? '  tamam  ' : '  HATA   
     l = await talk(p, ['ne kadar kaldı']); ok(has(l, 'klip', /^Hedefe/), 'kalan mesafeyi söyler', l);
     l = await talk(p, ['navigasyonu kapat']); ok(!(await p.evaluate(() => PH.nav)), 'navigasyon kapanır');
     l = await talk(p, ['önümde ne var'], { ai: { reply: 'Önünüzde bir insan, solunuzda bir araba var.' } }); ok(l.some((x) => /insan, solunuzda/.test(x[2] || '')), 'önümde ne var', l);
+    // birlikte çalışma: birleşik komut, not, tekrar, hava, yapay zekanın takılan işe yardımı
+    l = await talk(p, ['saat kaç ve pil ne kadar']); ok(l.some((x) => /^Saat /.test(x[2] || '')) && l.some((x) => /^Pil yüzde/.test(x[2] || '')) && !has(l, 'yapay zeka'), 'tek cümledeki iki işi sırayla yapar', l);
+    l = await talk(p, ['not al ilaçlarımı akşam iç']); l = await talk(p, ['notlarımı oku']); ok(l.some((x) => /ilaçlarımı akşam iç/.test(x[2] || '')), 'not alır ve okur', l);
+    l = await talk(p, ['tekrar söyler misin']); ok(l.some((x) => /ilaçlarımı akşam iç/.test(x[2] || '')), 'son söylediğini tekrarlar', l);
+    l = await talk(p, ['hava nasıl']); ok(has(l, 'hava', /latitude=39\.90&longitude=32\.80/) && l.some((x) => /yağmurlu, beş derece/.test(x[2] || '')) && l.some((x) => /kaygan/.test(x[2] || '')), 'hava durumunu ve kaygan zemini söyler', l);
+    l = await talk(p, ["Ahmed Yıldız'ı ara", 'evet', 'evet'], { aiMs: 50, ais: [{ action: 'call', name: 'Memo Kayra', reply: '' }, { name: 'Mehmet Kaya' }] }); ok(!l.some((x) => x[1] === 'ara' && !/^05/.test(x[2])), 'bulunamayan kişiyi onaysız aramaz', l);
+    l = await talk(p, ['masada kaç bardak duruyor söyler misin bana', ''], { aiMs: 50, ais: [{ action: 'look', kind: 'ask', query: 'masada kaç bardak var', reply: '' }, { reply: 'Masada iki bardak var.' }] }); ok(l.some((x) => x[1] === 'yapay zeka' && /^Soru: masada/.test(x[2])) && l.some((x) => /iki bardak/.test(x[2] || '')), 'kameraya serbest soru sorulur', l);
+    l = await talk(p, ['bana bir iyilik yapıp önce saate bak sonra notlara'], { aiMs: 50, ais: [{ action: 'time', next: 'notlarımı oku', reply: '' }] }); ok(l.some((x) => /^Saat /.test(x[2] || '')) && l.some((x) => /ilaçlarımı/.test(x[2] || '')), 'yapay zeka çok adımlı isteği böler', l);
+    await p.evaluate(() => { PH.keep = Capacitor.Plugins.UmayNative.battery; Capacitor.Plugins.UmayNative.battery = async () => { throw new Error('beklenmeyen'); }; });
+    l = await talk(p, ['pil ne kadar', ''], { aiMs: 50, ai: { reply: 'Pil bilgisini okuyamadım, biraz sonra tekrar deneyin.' } }); ok(l.some((x) => /Pil bilgisini okuyamadım/.test(x[2] || '')), 'iş hata verince yapay zeka açıklar', l);
+    await p.evaluate(() => { Capacitor.Plugins.UmayNative.battery = PH.keep; PH.ais = null; PH.ai = null; PH.aiMs = 1500; PH.sosWait = true; LOG.length = 0; }); await p.click('#talk'); await p.waitForTimeout(200); ok(await p.evaluate(() => LOG.some((x) => x[1] === 'SOS iptal') && !UmayCmd.busy()), 'büyük düğme acil durum geri sayımını durdurur');
     // düğmeyle kesme
     await p.evaluate(() => { LOG.length = 0; PH.script = []; PH.hold = 8000; document.getElementById('talk').click(); }); await p.waitForTimeout(400); await shot(p, '4-dinliyor');
     const t0 = Date.now(); await p.click('#talk'); await idle(p); ok(Date.now() - t0 < 1000, 'dinlerken dokununca vazgeçer');

@@ -356,6 +356,15 @@
 
   function parse(raw, now) {
     const T0 = strip(toks(raw)), t0 = T0.map((x) => x.n).join(' ');
+    // Notlar en başta: "not al yarın Ahmet'e mesaj at" bir not, mesaj değil
+    {
+      const V = '(?:al|alir|alabilir|alsana|et|eder|edebilir|ekle|ekler|ekleyebilir)(?: m[iu]s[iu]n(?:[iu]z)?)?';
+      if (/\bnotlar(im|imi|i|imda)?\b/.test(t0)) { if (/\b(sil|temizle|siler|temizler)\b/.test(t0)) return { type: 'notesclear' }; if (/\b(oku|okur|soyle|soyler|say|ne|neler|var|dinlet)\b/.test(t0)) return { type: 'notes' }; }
+      let m = t0.match(new RegExp('^(?:(?:bana|bunu|sunu|bir|lutfen) )*not ' + V + '( |$)'));
+      if (m) return { type: 'note', text: T0.slice(m[0].trim().split(' ').length).map((x) => x.raw).join(' ').replace(/^[\s:,.-]+/, '') };
+      m = t0.match(new RegExp('^(.+?)(?: diye)?(?: bir)? not ' + V + '$'));
+      if (m) return { type: 'note', text: T0.slice(0, m[1].split(' ').length).map((x) => x.raw).join(' ') };
+    }
     // Mesajın içindeki sözler başka komut sanılmasın: "anneme mesaj at neredeyim diye"
     if (!/\bacil\b/.test(t0) && !/onay|sormadan/.test(t0)) {
       const si = T0.findIndex((x) => SMS_N.has(x.n));
@@ -368,6 +377,12 @@
     if (!t) return { type: 'none' };
     if (/^(umay|hey umay)$/.test(t)) return { type: 'hello' };
     if (/^(iptal|vazgec|bos ver|kapat|dur)$/.test(t)) return { type: 'cancel' };
+    if (/^acil (durum\w*|mesaj\w*) (iptal|durdur|gonderme|vazgec)/.test(t)) return { type: 'cancel' };
+    if (/^(tekrarla\w*|tekrar (et|eder misin|edebilir misin|soyle|oku)|bir daha (soyle|oku|anlat)|ne (dedin|demistin|soyledin)|(son )?soyledigini (tekrarla|tekrar et|tekrar soyle)|(seni )?(anlamadim|duyamadim|duymadim|kacirdim)( tekrar (et|soyle|eder misin))?)$/.test(t)) return { type: 'repeat' };
+    if (/\bhava(nin)? (durumu|nasil|kac derece|soguk mu|sicak mi)|\bhava\b.*\b(nasil|nasil olacak|kac derece)\b|\b(yagmur|kar) (yagacak|yagiyor|yagar|var) m|semsiye (al|lazim|gerek)|(disarisi|bugun|yarin) (kac derece|soguk mu|sicak mi)/.test(t)) return { type: 'weather', day: /\byarin\b/.test(t) ? 1 : 0 };
+    if (/^(durum (ozeti|raporu|ne|nedir)|(durumu|gunu) ozetle|gun(un|umun) ozeti|genel durum|bana durum ver|her sey yolunda mi)$/.test(t)) return { type: 'status' };
+    if (/\bsalla\w*/.test(t) && /\b(kapat|kapa|kes|istemiyorum)\b/.test(t)) return { type: 'tune', what: 'shake', dir: 0, on: false };
+    if (/\bsalla\w*/.test(t) && /\b(ac|acik|baslat)\b/.test(t)) return { type: 'tune', what: 'shake', dir: 0, on: true };
     if (/(hizli ses|ses hizli|sesi hizlandir|robot ses)/.test(t) && !/konus/.test(t)) return { type: 'voicemode', fast: true };
     if (/(dogal ses|ses dogal|sesi dogal|eski ses|guzel ses)/.test(t)) return { type: 'voicemode', fast: false };
     if (/(onay (isteme|sorma|almadan)|bundan sonra (sorma|onay)|sormadan (gonder|yap|ara|at)|onaysiz)/.test(t)) return { type: 'prefs', noConfirm: true };
@@ -393,7 +408,7 @@
     if (/onumde ne var|etrafimda ne var|etrafi anlat|ne goruyorsun|karsimda ne var|burasi nasil bir yer|neye bakiyorum/.test(t)) return { type: 'look', kind: 'scene' };
     if (/(kac (lira|para)|bu (kac )?(lira|para)|parayi (say|oku|tani)|paramin tutari|elimdeki para)/.test(t)) return { type: 'look', kind: 'money' };
     if (/(bu ne renk|rengi ne|renk(i)? (ne|soyle)|ne renk)/.test(t)) return { type: 'look', kind: 'color' };
-    if (/(bunu oku|yaziyi oku|tabelayi oku|etiketi oku|menuyu oku|ne yaziyor|burada ne yaziyor|kutuyu oku|belgeyi oku)/.test(t)) return { type: 'look', kind: 'read' };
+    if (/(bunu oku|sunu oku|yaziyi oku|tabelayi oku|etiketi oku|menuyu oku|ne yaziyor|burada ne yaziyor|kutuyu oku|belgeyi oku)/.test(t)) return { type: 'look', kind: 'read' };
     {
       const tn = (what, dir, on) => ({ type: 'tune', what, dir, on });
       if (/titresim/.test(t)) return /kapat|kapa|kes|istemiyorum/.test(t) ? tn('vib', 0, false) : /\b(ac|acik)\b/.test(t) ? tn('vib', 0, true) : { type: 'unknown', text: raw };
@@ -417,7 +432,11 @@
       const nv = parseNav(T, t); if (nv) return nv;
     }
     if (/acil (durum )?kisi/.test(t)) return { type: 'setsos' };
-    if (/^(yardim cagir|yardim et|yardim edin|acil durum|acil yardim|acil mesaj|imdat|beni kurtar|kurtar beni)\b/.test(t)) return { type: 'sos' };
+    if (/^(yardim cagir|yardim et|yardim edin|acil durum|acil yardim|acil mesaj|imdat|beni kurtar|kurtar beni)\b/.test(t)) {
+      if (/\b(dustum|kalkamiyorum|yaralandim|yaralandi|bayil\w*|kaza|saldir\w*|yangin|kanama\w*|kalbim|nefes)\b/.test(t) || (T.length <= 5 && !/\b(nedir|nasil|ne demek|kim|neden)\b/.test(t) && (!/^yardim ed?[ti]n?\b/.test(t) || T.length <= 3))) return { type: 'sos' };
+      if (/^yardim (et|edin) /.test(t)) { const r = parse(T.slice(2).map((x) => x.raw).join(' '), now); return r.type === 'unknown' ? { type: 'unknown', text: raw } : r; }      // "yardım et, şunu oku": acil durum değil
+      return { type: 'unknown', text: raw };
+    }
     if (/\bneredeyim|\bnerdeyim|konumum|bulundugum yer|konumumu soyle/.test(t)) return { type: 'where' };
     if (/^(tanitim|tanitimi|turu|tur baslat|ilk kurulum|kurulum|rehber)/.test(t)) return { type: 'tour' };
     if (/neler yapabil|ne yapabil|ne ise yar|nasil kullan|komutlar|ozelliklerin|yardim|kendini tanit/.test(t)) return { type: /kendini tanit/.test(t) ? 'tour' : 'help' };
@@ -519,16 +538,56 @@
   const INSTANT = new Set(['threat', 'time', 'date', 'battery', 'navstop', 'navinfo', 'where', 'cancel', 'walk']);
   function instant(text) { const c = parse(text); return INSTANT.has(c.type) && toks(text).length <= 6; }
   /* Yapay zekaya sormadan çalıştırılacak kadar kesin mi? Uzun cümlelerde kelime kalıbı yanıltabilir. */
-  function certain(c, text) {
+  const LOOSE = new Set(['help', 'battery', 'where', 'look', 'tune', 'volume', 'small', 'time', 'date', 'tour', 'share', 'notifs', 'weather', 'how', 'thanks', 'hello', 'alarm']);
+  /* ai: yapay zeka hazır. O zaman kelimesi geçtiği için tutan uzun cümleler ("bu ilacı nasıl kullanacağım") yerelde tahmin edilmez, yapay zekaya sorulur. */
+  function certain(c, text, ai) {
     if (c.type === 'unknown' || c.type === 'none') return false;
     const n = polite(strip(toks(text))).length;
+    if (ai && LOOSE.has(c.type) && n > (c.type === 'help' ? 4 : 6)) return false;
+    if (c.type === 'note' || c.type === 'sos') return true;
     if (c.type === 'sms' && !c.name) return n <= 6;
     if (c.type === 'sms' || c.type === 'goto' || c.type === 'saveplace' || c.type === 'agent') return n <= 40;
     if (c.type === 'call' || c.type === 'open') return n <= 5;
     return n <= 9;
   }
 
-  const U = { available: false, active: false, norm, parse, yesNo, matchNames, pickBest, nameLen, cleanText: (s) => cleanText(toks(s)), numWord, distWords, repair, understand, instant, certain, category, cleanDest: (s) => cleanDest(toks(s), /['’](?:y?[ae]|n[ae])$/i.test(s)) };
+  /* "saat kaç ve pil ne kadar", "tehdit modunu aç sonra beni eczaneye götür" → iki ayrı iş. İçinde serbest metin olan (mesaj, not) cümleler bölünmez. */
+  const LEFT = new Set(['threat', 'time', 'date', 'battery', 'where', 'volume', 'walk', 'navstop', 'navinfo', 'tune', 'look', 'weather', 'status', 'notifs']), RIGHT = new Set([...LEFT, 'goto', 'call', 'alarm', 'open', 'share', 'notes']);
+  function split(raw) {
+    const w = toks(raw); if (w.length < 4) return null;
+    if (/^(sms|note)$/.test(parse(raw).type)) return null;
+    for (let i = 1; i < w.length - 1; i++) {
+      if (!/^(ve|sonra|ardindan|ayrica)$/.test(w[i].n)) continue;
+      const j = /^(sonra|ardindan|ayrica|bir)$/.test(w[i + 1].n) && i + 2 < w.length ? i + 2 : i + 1;
+      const a = w.slice(0, i).map((x) => x.raw).join(' '), b = w.slice(j).map((x) => x.raw).join(' '), pa = parse(a), pb = parse(b);
+      if (!LEFT.has(pa.type) || !RIGHT.has(pb.type) || (pa.type === pb.type && pa.type !== 'look')) continue;
+      return [a].concat(split(b) || [b]);
+    }
+    return null;
+  }
+  /* İnternet yokken anlaşılamayan cümleye en yakın bilinen komut; emin değilse ''. */
+  const SAMPLES = ['tehdit modunu aç', 'tehdit modunu kapat', 'önümde ne var', 'neredeyim', 'saat kaç', 'bugün günlerden ne', 'pil ne kadar', 'hava nasıl', 'mesajlarımı oku', 'konumumu paylaş', 'navigasyonu kapat', 'ne kadar kaldı', 'yürüyüş modunu aç', 'yürüyüş modunu kapat', 'bunu oku', 'bu ne renk', 'bu kaç lira', 'kapıyı bul',
+    'sesi aç', 'sesi kıs', 'daha yavaş konuş', 'daha hızlı konuş', 'notlarımı oku', 'durum özeti', 'en yakın eczane', 'kayıtlı yerlerim', 'acil durum kişisini belirle', 'neler yapabilirsin'];
+  function suggest(alts) {
+    let best = '', bs = 0;
+    for (const a of (alts || []).filter(Boolean)) {
+      const w = norm(a).split(' ').filter((x) => x.length > 1); if (!w.length || w.length > 7) continue;
+      for (const s of SAMPLES) {
+        const k = norm(s).split(' ').filter((x) => x.length > 1), sim = (x, l) => Math.max(...l.map((y) => 1 - lev(x, y) / Math.max(x.length, y.length)));
+        const len = k.reduce((z, x) => z + x.length, 0), fwd = k.reduce((z, x) => z + sim(x, w) * x.length, 0) / len, back = w.reduce((z, x) => z + sim(x, k) * x.length, 0) / w.reduce((z, x) => z + x.length, 0);
+        const v = (fwd + back) / 2; if (v > bs) { bs = v; best = s; }
+      }
+    }
+    return bs >= 0.68 ? best : '';
+  }
+  /* Söylenene harf olarak en çok benzeyen n isim: yapay zekaya bütün rehberi değil, yalnızca adayları göstermek için. */
+  function near(query, names, n) {
+    const w = norm(query).split(' ').filter((x) => x.length > 1); if (!w.length) return [];
+    return names.filter(Boolean).map((x) => { const k = norm(x).split(' ').filter(Boolean); return { x, s: k.length ? Math.max(...w.map((a) => Math.max(...k.map((b) => 1 - lev(a, b) / Math.max(a.length, b.length))))) : 0 }; })
+      .filter((o) => o.s > 0.3).sort((a, b) => b.s - a.s).slice(0, n || 30).map((o) => o.x);
+  }
+
+  const U = { available: false, active: false, split, suggest, near, norm, parse, yesNo, matchNames, pickBest, nameLen, cleanText: (s) => cleanText(toks(s)), numWord, distWords, repair, understand, instant, certain, category, cleanDest: (s) => cleanDest(toks(s), /['’](?:y?[ae]|n[ae])$/i.test(s)) };
   root.UmayCmd = U;
   if (typeof module !== 'undefined' && module.exports) module.exports = U;
 })(typeof window !== 'undefined' ? window : globalThis);

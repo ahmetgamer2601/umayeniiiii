@@ -351,11 +351,9 @@ Dikkat, önünüzde kapı, yakın|38464eb367.ogg
 Durun, önünüz kapalı.|3d70150a48.ogg
 Pil yüzde beş. Hemen şarj edin.|c78ab75415.ogg
 Pil yüzde on beş. Şarja takmanız önerilir.|99340153ed.ogg
-Acil durum mesajı sekiz saniye içinde gönderilecek. İptal etmek için bildirime dokunun.|895439c7ea.ogg
 Acil durum mesajı gönderildi.|e424091fcb.ogg
 Acil durum mesajı gönderilemedi. Lütfen telefonu kontrol edin.|7704766316.ogg
 Acil durum iptal edildi.|9c3e94e257.ogg
-Acil durum kişisi ayarlı değil. UMAY uygulamasından belirleyin.|d30413b2c8.ogg
 Sağınız ve solunuz boş.|d179a3a3d3.ogg
 Solunuz boş.|784408afb7.ogg
 Sağınız boş.|f0547afd1a.ogg
@@ -385,7 +383,6 @@ Bu iş için internet ve yapay zeka gerekiyor.|fc38e28323.ogg
 Diğer uygulamaları kullanmam için UMAY Sesli Yönetim erişilebilirlik izni gerekiyor. Ayarları açayım mı?|1e4df09438.ogg
 Ayarlar açılıyor. UMAY Sesli Yönetim'i bulun, açın ve izin verin. Android uyarı gösterirse kısıtlanmış ayarlara izin ver deyin. Sonra UMAY'a dönüp isteğinizi tekrar söyleyin.|624a6b8d26.ogg
 Tamam, başlıyorum.|4cc674430a.ogg
-Kameraya bakmam için internet gerekiyor.|e87356776e.ogg
 Görüntüyü yorumlayamadım. Tekrar dener misiniz?|f05b3c4726.ogg
 Önce konumunuzun gideceği bir yakınınızı belirleyelim.|26a9fef760.ogg
 Konum paylaşımı başlatılamadı.|b02519b390.ogg
@@ -407,7 +404,6 @@ Konumunuzu bulamadım. Telefonun konumu açık mı kontrol edin.|480f8912f1.ogg
 Konum izni gerekiyor. Lütfen izin verin.|8b5de51535.ogg
 Konumunuzu bulamadım. Telefonun konum özelliği açık mı kontrol edin.|2cc7cc459a.ogg
 Acil durum kişisi ayarlı değil. Şimdi belirleyelim.|b33a2452b9.ogg
-Acil durum mesajı gönderiliyor.|1f47f91bd5.ogg
 Mesaj gönderilemedi, SMS izni gerekiyor.|8fb3c3ec32.ogg
 Acil durumda kime haber verilsin?|2359d2d668.ogg
 Kaydettim. Telefonu üç dört kez güçlüce sallayarak ya da yardım çağır diyerek acil mesaj gönderebilirsiniz.|c18ae59528.ogg
@@ -505,7 +501,6 @@ Bu komutu anlayamadım. Başka türlü söyler misiniz?|20eb5daf00.ogg
 Bunun için izin gerekiyor. Lütfen izin verin.|45f99acb12.ogg
 Bir sorun oldu. Tekrar dener misiniz?|a5e5e1f02b.ogg
 İnternet olmadığı için bunu anlayamadım. Basit komutları söyleyebilirsiniz: ara, mesaj gönder, saat kaç, alarm kur.|ef9d6ab1f8.ogg
-Tehdit modunu açıp önünüzdeki engelleri söyleyebilir, sizi istediğiniz yere adım adım götürebilirim. Ayrıca yeni mesajlarınızı okuyabilir, konumunuzu yakınınızla paylaşabilir, kameraya bakıp önünüzde ne olduğunu, parayı, rengi ya da yazıyı söyleyebilir, birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.|4bd6c5a969.ogg
 Sesli komutlar Android uygulamasında çalışır.|c484aa11f5.ogg
 Bu tarayıcı sesli okumayı desteklemiyor.|3060f389b7.ogg
 Hazırsınız. Ortadaki büyük düğmeye dokunup benimle konuşabilirsiniz. İyi yolculuklar.|ca9c21a632.ogg
@@ -734,3 +729,26 @@ Yapay zeka anahtarı kabul edilmedi.|cb1e48839c.ogg
 Yapay zeka kotası doldu. Biraz sonra tekrar deneyin.|24ae708de3.ogg
 Kameradan görüntü alamadım. Kameranın bağlantısını kontrol edin.|60f4a6fc8b.ogg
 İnternete ulaşamadım. Mobil verinin açık olduğunu kontrol edin.|b17afbac45.ogg
+Yakınınıza acil durum mesajı göndereyim mi?|57eff76df1.ogg
+Acil durum mesajı gönderiliyor. Vazgeçmek için büyük düğmeye dokunun.|b8ae8b7f4f.ogg
+Acil durum mesajı iptal edildi.|a835ac5565.ogg
+Ne not alayım?|07157804ac.ogg
+Henüz bir şey söylemedim.|d2705b493f.ogg
+Kameraya bakmam için yapay zeka gerekiyor ama şu an ulaşamıyorum. İnternetinizi kontrol edip biraz sonra tekrar deneyin.|6356809cf1.ogg
+Bir notunuz var.|234f3f3792.ogg
+Hiç notunuz yok.|682eefdc64.ogg
+Hiç notunuz yok. Not al deyip söylemeniz yeterli.|d75b2b7610.ogg
+Tamam, silmedim.|a8c504a19a.ogg
+Bütün notlarınız silinecek. Emin misiniz?|bd80ad1c21.ogg
+Notlarınız silindi.|ac75c41d06.ogg
+Yapay zeka hazır.|610f4cb7e1.ogg
+Hava durumunu alamadım. İnternet bağlantısını kontrol edin.|6620bb8b1e.ogg
+Yapay zekaya şu an ulaşamıyorum, basit komutlar çalışıyor.|d87a2d922d.ogg
+Tamam. Başka türlü söyleyebilirsiniz.|0619787e9a.ogg
+Acil durum kişiniz ayarlı değil. Belirlemek için, acil durum kişisini belirle deyin.|38be4726a7.ogg
+Duyamadım. Hazır olunca düğmeye tekrar dokunun.|ae5f82b70e.ogg
+Sallayınca acil durum açıldı.|f776c42225.ogg
+Sallayınca acil durum kapatıldı.|49bb07e6c1.ogg
+Acil durum kişisi ayarlı değil. Belirlemek için, acil durum kişisini belirle deyin.|8af52e225f.ogg
+Acil durum mesajı sekiz saniye içinde gönderilecek. İptal etmek için ekrandaki büyük düğmeye ya da bildirime dokunun.|5a5094d0dc.ogg
+Tehdit modunu açıp önünüzdeki engelleri söyleyebilir, sizi istediğiniz yere adım adım götürebilirim. Ayrıca yeni mesajlarınızı okuyabilir, konumunuzu yakınınızla paylaşabilir, kameraya bakıp önünüzde ne olduğunu, parayı, rengi ya da yazıyı söyleyebilir, birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, not alabilir, hava durumunu, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.|0101decfe6.ogg

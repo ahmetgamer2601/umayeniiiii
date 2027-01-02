@@ -398,6 +398,7 @@
       else if (what === 'contrast') { S.contrast = !!on; msg = on ? 'Yüksek kontrast açıldı.' : 'Yüksek kontrast kapatıldı.'; }
       else if (what === 'big') { S.big = !!on; msg = on ? 'Büyük yazı açıldı.' : 'Büyük yazı kapatıldı.'; }
       else if (what === 'fall') { try { await NAT().setPref({ key: 'fall', value: !!on }); } catch (e) {} msg = on ? 'Düşme algılama açıldı.' : 'Düşme algılama kapatıldı.'; }
+      else if (what === 'shake') { try { await NAT().setPref({ key: 'shake', value: !!on }); } catch (e) {} msg = on ? 'Sallayınca acil durum açıldı.' : 'Sallayınca acil durum kapatıldı.'; }
       else if (what === 'volkey') { try { await NAT().setPref({ key: 'volkey', value: !!on }); } catch (e) {} msg = on ? 'Ses tuşuna iki kez basınca dinleme açıldı.' : 'Ses tuşuyla dinleme kapatıldı.'; }
       saveS(); syncUI(); if (speaker) speaker.repeatMs = S.rep * 1000;
       try { const n = NAT(); if (n && running) await n.tuneService({ thr: S.thr, rep: S.rep, fps: S.fps, rate: S.rate, vibrate: S.vibrate }); } catch (e) {}

@@ -479,7 +479,7 @@ public class UmayNativePlugin extends Plugin {
     @PluginMethod
     public void http(final PluginCall call) {
         final String url = call.getString("url", "");
-        if (!url.startsWith("https://generativelanguage.googleapis.com/") && !url.startsWith("https://api.groq.com/")) { call.reject("izin verilmeyen adres"); return; }
+        if (!url.startsWith("https://generativelanguage.googleapis.com/") && !url.startsWith("https://api.groq.com/") && !url.startsWith("https://api.open-meteo.com/")) { call.reject("izin verilmeyen adres"); return; }
         final JSObject headers = call.getObject("headers", new JSObject());
         final String b64 = call.getString("b64", ""), method = call.getString("method", "GET");
         final int ms = call.getInt("timeout", 15000);
@@ -1061,6 +1061,14 @@ public class UmayNativePlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("name", UmaySos.contactName(getContext()));
         r.put("number", UmaySos.contactNumber(getContext()));
+        call.resolve(r);
+    }
+
+    /** Süren acil durum geri sayımını durdurur. was: geri sayım var mıydı. */
+    @PluginMethod
+    public void sosCancel(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("was", UmayService.cancelPendingSos());
         call.resolve(r);
     }
 

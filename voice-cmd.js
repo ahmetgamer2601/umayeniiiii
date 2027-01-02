@@ -8,7 +8,8 @@
   /* ---------- tarayıcı / uygulama tarafı ---------- */
   const N = () => root.Capacitor && root.Capacitor.isNativePlatform && root.Capacitor.isNativePlatform() && root.Capacitor.Plugins && root.Capacitor.Plugins.UmayNative;
   const A = () => root.UmayApp;
-  let aiWarned = false, busy = false, stopAll = false, skip = null, sayGen = 0, contactCache = null, contactAt = 0, btn = null;
+  let aiWarned = false, busy = false, stopAll = false, skip = null, sayGen = 0, contactCache = null, contactAt = 0, btn = null, recent = '', lastCmd = '', sosArm = false;
+  const AI = () => !!(root.UmayAI && UmayAI.available);
 
   /* Ses yönlendirme: 1) hazır doğal kayıt (anında) 2) doğal Antalia (varsayılan) 3) Android sesi. "Hızlı ses" modunda 2 atlanır. */
   const FAST = () => { try { return localStorage.getItem('umay.voice') === 'fast'; } catch (e) { return false; } };
@@ -16,7 +17,7 @@
   /* Konuşur ve bitince döner. Kullanıcı düğmeye dokunursa (skip) hemen kesilir. */
   async function say(text, quiet) {
     if (stopAll || !text) return;
-    if (!quiet) A().show(text, 'umay');
+    if (!quiet) { A().show(text, 'umay'); if (!/\?$|^Duyamadım/.test(text)) recent = text; }
     state('speaking');
     const cut = new Promise((r) => { skip = r; });
     const t0 = Date.now(), n0 = text.length;
@@ -77,7 +78,7 @@
   U.getLog = function () { try { return localStorage.getItem('umay.cmdlog') || '[]'; } catch (e) { return '[]'; } };
   function vib() { try { if (navigator.vibrate) navigator.vibrate(70); } catch (e) {} }
   let lastAlts = [], logRec = null;
-  const CMD_WORDS = ['Umay', 'tehdit modunu aç', 'tehdit modunu kapat', 'önümde ne var', 'neredeyim', 'gitmek istiyorum', 'en yakın eczane', 'navigasyonu kapat', 'ne kadar kaldı', 'ara', 'mesaj gönder', 'alarm kur', 'saat kaç', 'sesi aç', 'sesi kıs', 'evet', 'hayır', 'tamam', 'iptal', 'pil ne kadar'];
+  const CMD_WORDS = ['Umay', 'not al', 'notlarımı oku', 'hava nasıl', 'tekrar söyle', 'durum özeti', 'acil durum kişisini belirle', 'tehdit modunu aç', 'tehdit modunu kapat', 'önümde ne var', 'neredeyim', 'gitmek istiyorum', 'en yakın eczane', 'navigasyonu kapat', 'ne kadar kaldı', 'ara', 'mesaj gönder', 'alarm kur', 'saat kaç', 'sesi aç', 'sesi kıs', 'evet', 'hayır', 'tamam', 'iptal', 'pil ne kadar'];
   function bias() {
     const names = (contactCache || []).slice(0, 150).map((c) => c.name).filter(Boolean);
     return CMD_WORDS.concat(names);
@@ -176,6 +177,13 @@
       if (!r2.best) { await say('Hangisi olduğunu anlayamadım. Kişinin adını ve soyadını söyleyerek tekrar deneyin.'); return null; }     // tahminle yanlış kişiye gitmesin
       r = r2;
     }
+    if (!r.best && AI() && !stopAll) {                          // yerel arama bulamadı: yapay zeka adaylar arasından önerir, kararı kullanıcı verir
+      const w = shown || qs[0], cand = U.near(qs.join(' '), list.map((c) => c.name), 30);
+      const nm = cand.length ? await during('think', UmayAI.pickName(w, cand, 'rehber kaydı')).catch(() => '') : '';
+      const hit = nm && list.find((c) => c.name === nm);
+      if (hit && await ask(hit.name + ' mı demek istediniz?')) return hit;
+      if (hit) return null;
+    }
     if (!r.best) { const w = shown || qs[0]; await say((w ? w + ' adında ' : '') + 'bir kişi bulamadım.'); return null; }
     return r.best;
   }
@@ -183,6 +191,8 @@
   function setPrefs(o) { try { localStorage.setItem('umay.prefs', JSON.stringify(Object.assign(getPrefs(), o))); } catch (e) {} }
   const dot = (s) => (/[.!?]$/.test(s) ? s : s + '.');
   const needAsk = () => !getPrefs().noConfirm;
+  function getNotes() { try { return JSON.parse(localStorage.getItem('umay.notes') || '[]'); } catch (e) { return []; } }
+  function setNotes(l) { try { localStorage.setItem('umay.notes', JSON.stringify(l.slice(-100))); } catch (e) {} }
   function getPlaces() { try { return JSON.parse(localStorage.getItem('umay.places') || '[]'); } catch (e) { return []; } }
   function timeWords(h, m) { return numWord(h) + (m ? ' ' + numWord(m) : (h === 0 ? '' : '')); }
 
@@ -248,8 +258,9 @@
   async function runCmd(c, names) {
     const n = N();
     switch (c.type) {
-      case 'cancel': case 'none': return say('Tamam.');
-      case 'help': return say('Tehdit modunu açıp önünüzdeki engelleri söyleyebilir, sizi istediğiniz yere adım adım götürebilirim. Ayrıca yeni mesajlarınızı okuyabilir, konumunuzu yakınınızla paylaşabilir, kameraya bakıp önünüzde ne olduğunu, parayı, rengi ya da yazıyı söyleyebilir, birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.');
+      case 'cancel': { const s = n.sosCancel ? await n.sosCancel().catch(() => ({})) : {}; return s && s.was ? undefined : say('Tamam.'); }
+      case 'none': return say('Tamam.');
+      case 'help': return say('Tehdit modunu açıp önünüzdeki engelleri söyleyebilir, sizi istediğiniz yere adım adım götürebilirim. Ayrıca yeni mesajlarınızı okuyabilir, konumunuzu yakınınızla paylaşabilir, kameraya bakıp önünüzde ne olduğunu, parayı, rengi ya da yazıyı söyleyebilir, birini arayabilir, WhatsApp mesajı atabilir, konumunuzu söyleyebilir, acil durum mesajı gönderebilir, mesaj gönderebilir, not alabilir, hava durumunu, saati, tarihi ve pil durumunu söyleyebilir, sesi açıp kısabilir, alarm kurabilir ve uygulama açabilirim.');
       case 'hello': await say(L.pick(L.small.hello, 'hello')); return true;
       case 'thanks': return say(L.pick(L.small.thanks, 'thanks'));
       case 'who': return say(L.small.who[0]);
@@ -281,8 +292,14 @@
       }
       case 'open': {
         const r = await n.apps(); const b = pickBest(c.name, (r.list || []).map((x) => ({ name: x.label, pkg: x.pkg })));
-        const app = b.best || (b.ambiguous && b.ambiguous[0]);
-        if (!app) { if (c.retry) return retryAI(c); return say('Uygulamayı bulamadım.'); }
+        let app = b.best || (b.ambiguous && b.ambiguous[0]);
+        if (!app && c.retry) return retryAI(c);
+        if (!app && AI()) {
+          const l = (r.list || []), nm = await during('think', UmayAI.pickName(c.name, U.near(c.name, l.map((x) => x.label), 30), 'uygulama')).catch(() => ''), hit = nm && l.find((x) => x.label === nm);
+          if (hit && await ask(hit.label + ' uygulamasını mı açayım?')) app = { name: hit.label, pkg: hit.pkg };
+          else if (hit) return say('Tamam, vazgeçtim.');
+        }
+        if (!app) return say('Uygulamayı bulamadım.');
         await say(app.name + ' açılıyor.'); return n.launch({ pkg: app.pkg });
       }
       case 'call': {
@@ -354,6 +371,7 @@
         await say(c.op === 'read' ? 'Ekrana bakıyorum.' : 'Tamam.');
         try { await n.hideApp(); } catch (e) {}
         const r = await n.uiAction({ op: c.op, text: txt, delay: 900 });
+        if (!r.ok && c.op === 'tap' && AI()) return runCmd({ type: 'agent', goal: 'Ekranda "' + txt + '" yazan ya da bu anlama gelen düğmeyi bul ve ona bir kez dokun.' }, []);      // birebir yazı yok: ekran ajanı anlamca arasın
         let out = r.ok ? (c.op === 'read' ? (r.text || 'Ekranda okunabilir bir şey bulamadım.') : 'Yapıldı.') : (c.op === 'tap' ? txt + ' diye bir şey bulamadım.' : c.op === 'type' ? 'Yazı alanı bulamadım.' : 'Yapamadım.');
         try { await n.speak({ text: out, lang: 'tr' }); } catch (e) {}
         return;
@@ -396,7 +414,7 @@
         return;
       }
       case 'look': {
-        if (!(root.UmayAI && UmayAI.hasGemini)) return say('Kameraya bakmam için internet gerekiyor.');
+        if (!(root.UmayAI && UmayAI.hasGemini)) return say('Kameraya bakmam için yapay zeka gerekiyor ama şu an ulaşamıyorum. İnternetinizi kontrol edip biraz sonra tekrar deneyin.');
         if (!(await A().ensure())) return say('Kamerayı açamadım. Kamera iznini kontrol edin.');
         let r;
         try {
@@ -408,7 +426,8 @@
           })());
         } catch (e) { if (logRec) logRec.aiErr = String((e && e.message) || e); return say(lookErr(e)); }
         if (logRec) logRec.look = { kind: c.kind, reply: (r.reply || '').slice(0, 120) };
-        if (c.kind !== 'read') return say(r.reply || 'Net göremedim.');
+        if (root.UmayAI.note) UmayAI.note(c.kind === 'ask' ? c.target : 'Kameraya bak: ' + c.kind, 'Kamerada gördüğüm: ' + (r.text || r.reply || 'net değil'));
+        if (c.kind !== 'read') { await say(r.reply || 'Net göremedim.'); return /^(scene|ask|find|product)$/.test(c.kind) && !A().alertsOn(); }      // devam sorusu sorulabilsin; tehdit modunda uyarılar susmasın diye hemen biter
         const txt = (r.text || '').trim();
         if (!txt) return say(r.reply || 'Yazı göremedim. Kamerayı biraz yaklaştırıp tekrar deneyin.');
         const lang = String(r.lang || 'tr').slice(0, 2).toLowerCase();
@@ -500,7 +519,11 @@
       case 'sos': {
         const cur = await n.getSos().catch(() => ({}));
         if (!cur.number) { await say('Acil durum kişisi ayarlı değil. Şimdi belirleyelim.'); return runCmd({ type: 'setsos' }, []); }
-        await say('Acil durum mesajı gönderiliyor.');
+        if (c.confirm && !(await ask('Yakınınıza acil durum mesajı göndereyim mi?'))) return say('Tamam, göndermedim.');
+        sosArm = true;
+        await say('Acil durum mesajı gönderiliyor. Vazgeçmek için büyük düğmeye dokunun.');
+        if (!sosArm || stopAll) { stopAll = false; return say('Acil durum mesajı iptal edildi.'); }
+        sosArm = false;
         let r; try { r = await n.sosNow(); } catch (e) { return say('Mesaj gönderilemedi, SMS izni gerekiyor.'); }
         return say(r.code === 0 ? (r.name || 'Kişi') + ' kişisine acil durum mesajı gönderildi.' : 'Mesaj gönderilemedi. Lütfen telefonu kontrol edin.');
       }
@@ -515,6 +538,40 @@
         return say('Tamam, kaydetmedim.');
       }
       case 'tour': return tour();
+      case 'repeat': return say(c.last || 'Henüz bir şey söylemedim.');
+      case 'note': {
+        let txt = (c.text || '').trim();
+        if (!txt) { await say('Ne not alayım?'); txt = await listen('dictate'); if (!txt || /^(iptal|vazgec|vazgectim|bos ver)$/.test(norm(txt))) return say('Tamam, vazgeçtim.'); }
+        setNotes(getNotes().concat([{ t: txt, at: Date.now() }]));
+        return say('Not aldım: ' + dot(txt));
+      }
+      case 'notes': {
+        const l = getNotes(); if (!l.length) return say('Hiç notunuz yok. Not al deyip söylemeniz yeterli.');
+        const s = l.slice(-10).reverse();
+        await say(l.length === 1 ? 'Bir notunuz var.' : numWord(l.length) + ' notunuz var. En yenisinden başlıyorum.');
+        for (let i = 0; i < s.length && !stopAll; i++) await say((s.length > 1 ? numWord(i + 1) + ': ' : '') + dot(s[i].t));
+        return;
+      }
+      case 'notesclear': {
+        if (!getNotes().length) return say('Hiç notunuz yok.');
+        if (!(await ask('Bütün notlarınız silinecek. Emin misiniz?'))) return say('Tamam, silmedim.');
+        setNotes([]); return say('Notlarınız silindi.');
+      }
+      case 'weather': {
+        let l; try { l = await n.location(); } catch (e) { return say('Konum izni gerekiyor. Lütfen izin verin.'); }
+        if (!l || !l.found) return say('Konumunuzu bulamadım. Telefonun konumu açık mı kontrol edin.');
+        let w; try { w = await during('think', UmayAI.weather(l.lat, l.lng, c.day)); } catch (e) { if (logRec) logRec.aiErr = String((e && e.message) || e); return say('Hava durumunu alamadım. İnternet bağlantısını kontrol edin.'); }
+        const deg = (x) => numWord(x) + ' derece', wet = w.rain >= 50 || (w.code >= 51 && w.code < 70) || (w.code >= 80 && w.code < 85) || w.code >= 95, snow = (w.code >= 71 && w.code <= 77) || w.code === 85 || w.code === 86;
+        return say((c.day ? 'Yarın hava ' + w.sky + '.' : 'Şu an hava ' + w.sky + ', ' + deg(w.now) + '.') + ' En yüksek ' + deg(w.max) + ', en düşük ' + deg(w.min) + '. Yağış ihtimali yüzde ' + numWord(w.rain) + '.' +
+          (snow || w.min <= 0 ? ' Yerler kaygan olabilir, dikkatli yürüyün.' : wet ? ' Yanınıza şemsiye alın, ıslak zemin kaygan olabilir.' : '') + (w.wind >= 40 ? ' Kuvvetli rüzgâr var, araç seslerini duymak zorlaşabilir.' : ''));
+      }
+      case 'status': {
+        const d = new Date(), b = await n.battery().catch(() => null), nv = await n.navSummary().catch(() => ({})), s = await n.serviceStatus().catch(() => ({})), sos = await n.getSos().catch(() => ({}));
+        const low = b && b.percent <= 20 && !b.charging;
+        await say('Saat ' + timeWords(d.getHours(), d.getMinutes()) + '. ' + (b ? 'Pil yüzde ' + numWord(b.percent) + (b.charging ? ', şarj oluyor. ' : low ? ', şarj etmeniz iyi olur. ' : '. ') : '') +
+          'Kamera ' + (s.running ? 'açık' : 'kapalı') + ', tehdit modu ' + (s.alerts ? 'açık' : 'kapalı') + '. ' + (nv.on ? 'Yol tarifi sürüyor. ' : '') + (AI() ? 'Yapay zeka hazır.' : 'Yapay zekaya şu an ulaşamıyorum, basit komutlar çalışıyor.'));
+        return sos.number ? undefined : say('Acil durum kişiniz ayarlı değil. Belirlemek için, acil durum kişisini belirle deyin.');
+      }
       case 'chat':
         await say(c.reply || 'Bunu tam anlayamadım, tekrar söyler misiniz?');
         return true;
@@ -532,9 +589,13 @@
         if (/^tr/i.test(code)) await say(reply); else { try { await N().speak({ text: reply, lang: code }); } catch (e) { await say('Çeviri ekranda: ' + reply); } }
         return true;
       }
-      default:
+      default: {
+        const g = U.suggest([c.text || ''].concat(lastAlts));             // yapay zekaya ulaşılamadı: en yakın bilinen komutu öner
+        if (g && !stopAll && await ask('Şunu mu demek istediniz: ' + g + '?')) return runCmd(parse(g), []);
+        if (g) return say('Tamam. Başka türlü söyleyebilirsiniz.');
         if (root.UmayAI && !UmayAI.key && !UmayAI.gkey) return say('Bu komutu anlayamadım. Örneğin: Ahmet\'i ara, anneme mesaj gönder, saat kaç.');
         return say(navigator.onLine === false ? 'İnternet olmadığı için bunu anlayamadım. Basit komutları söyleyebilirsiniz: ara, mesaj gönder, saat kaç, alarm kur.' : 'Bu komutu anlayamadım. Başka türlü söyler misiniz?');
+      }
     }
   }
 
@@ -560,7 +621,13 @@
     if (t === 'type_text') return [{ type: 'ui', op: 'type', text: r.text || '' }, names];
     if (t === 'scroll') return [{ type: 'ui', op: r.direction < 0 ? 'scroll_up' : 'scroll_down' }, names];
     if (t === 'back' || t === 'home') return [{ type: 'ui', op: t }, names];
-    if (t === 'look') { const k = String(r.kind || ''); return [{ type: 'look', kind: /money|para/.test(k) ? 'money' : /color|renk/.test(k) ? 'color' : /read|oku/.test(k) ? 'read' : /bus|otob/.test(k) ? 'bus' : /traffic|isik/.test(k) ? 'traffic' : /product|urun/.test(k) ? 'product' : /find|bul/.test(k) ? 'find' : 'scene', target: r.query || r.text || '' }, names]; }
+    if (t === 'look') { const k = String(r.kind || ''); return [{ type: 'look', kind: /^ask|soru/.test(k) ? 'ask' : /money|para/.test(k) ? 'money' : /color|renk/.test(k) ? 'color' : /read|oku/.test(k) ? 'read' : /bus|otob/.test(k) ? 'bus' : /traffic|isik/.test(k) ? 'traffic' : /product|urun/.test(k) ? 'product' : /find|bul/.test(k) ? 'find' : 'scene', target: r.query || r.text || '' }, names]; }
+    if (t === 'note') return [{ type: 'note', text: (r.text || '').trim() }, names];
+    if (t === 'read_notes') return [{ type: 'notes' }, names];
+    if (t === 'weather') return [{ type: 'weather', day: r.direction === 1 ? 1 : 0 }, names];
+    if (t === 'repeat') return [{ type: 'repeat', last: recent }, names];
+    if (t === 'set_emergency_contact') return [{ type: 'setsos' }, names];
+    if (t === 'emergency') return [{ type: 'sos', confirm: true }, names];
     if (t === 'share') return [{ type: 'share' }, names];
     if (t === 'stop_share') return [{ type: 'stopshare' }, names];
     if (t === 'read_notifications') return [{ type: 'notifs' }, names];
@@ -571,32 +638,72 @@
   }
 
   async function viaAI(text, alts, c, names) {
-    if (!(root.UmayAI && UmayAI.available)) return runCmd(c, names);
+    if (!AI()) return runCmd(c, names);
+    let next = '';
     try {
       let r;
       if (preAI && norm(preAI.text) === norm(text)) { r = preAI.r; preAI = null; }
-      else { const ta = Date.now(); r = await during('think', UmayAI.ask(text, alts)); if (logRec) logRec.aiMs = Date.now() - ta; }
+      else { const ta = Date.now(); r = await during('think', UmayAI.ask(text, alts, await context(alts))); if (logRec) logRec.aiMs = Date.now() - ta; }
       const m = fromAI(r, c, names); if (logRec) { logRec.ai = r; logRec.type = m[0].type; logRec.via = 'yapay zeka'; }
-      c = m[0]; names = m[1];
+      c = m[0]; names = m[1]; next = norm(r.next) && norm(r.next) !== norm(text) ? r.next : ''; lastCmd = c.type;
     } catch (e) {
       const raw = String((e && e.message) || e); if (logRec) logRec.aiErr = raw;
       const why = e && e.status === 429 ? 'kullanım sınırı doldu' : e && (e.status === 401 || e.status === 403) ? 'anahtar geçersiz' : e && e.name === 'AbortError' ? 'yanıt çok geç geldi' : /Failed to fetch|NetworkError/i.test(raw) ? 'bağlantı kurulamadı' : 'bir hata oldu';
       A().status('Yapay zeka: ' + why + ' (' + raw.slice(0, 80) + ')', true);
       if (!aiWarned) { aiWarned = true; await say('Yapay zekaya ulaşamadım, ' + why + '. Basit komutlarla devam ediyorum.'); }
     }
-    return runCmd(c, names);
+    const more = await runCmd(c, names);
+    if (!next || stopAll || depth >= 3) return more;
+    depth++; lastAlts = [];
+    try { return await handleText(next); } finally { depth--; }
+  }
+  let depth = 0;
+  /* Yapay zekaya kullanıcının o anki durumunu kısaca anlatır: eksik ya da bozuk cümleyi bağlamdan çözsün. */
+  async function context(alts) {
+    const o = [], lim = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r({}), 400))]).catch(() => ({}));
+    const nv = await lim(N().serviceStatus ? N().serviceStatus() : Promise.resolve({}));
+    o.push('tehdit modu ' + (A().alertsOn() ? 'açık' : 'kapalı'));
+    if (nv && nv.nav) o.push('yol tarifi sürüyor' + (nv.nav.name ? ': ' + nv.nav.name : ''));
+    if (walkOn) o.push('yürüyüş modu açık');
+    const pl = getPlaces().map((p) => p.name); if (pl.length) o.push('kayıtlı yerler: ' + pl.join(', '));
+    if (lastCmd) o.push('önceki iş: ' + lastCmd);
+    const who = contactCache ? U.near([].concat(alts || []).join(' '), contactCache.map((c) => c.name), 60).filter((x) => x) : [];
+    const good = who.slice(0, 8); if (good.length) o.push('rehberde benzer isimler: ' + good.join(', '));
+    return o.join('; ');
   }
 
   /* Bir cümleyi anla ve çalıştır. true: sohbet sürsün.
      Bilinen komutlar yapay zekaya hiç sorulmadan, anında çalışır; yalnızca anlaşılmayan cümleler yapay zekaya gider. */
   async function handleText(text) {
+    const parts = U.split(text);
+    if (parts) { let more = false; for (const p of parts) { if (stopAll) break; lastAlts = []; more = await handleOne(p); } return more; }
+    return handleOne(text);
+  }
+  /* Bir iş hata verirse yapay zeka ne olduğunu ve ne yapılabileceğini söyler; izin hataları olduğu gibi bildirilir. */
+  async function handleOne(text) {
+    try { return await handle(text); }
+    catch (e) {
+      const msg = String((e && e.message) || e);
+      if (/izni|izin/i.test(msg) || stopAll || !AI()) throw e;
+      if (logRec) logRec.error = msg;
+      const h = await during('think', UmayAI.rescue(text, lastCmd, msg)).catch(() => '');
+      if (!h) throw e;
+      await say(h); return true;
+    }
+  }
+  async function handle(text) {
     state('thinking');
+    const last = recent;
     const alts = [text].concat(lastAlts.filter((a) => a !== text));
     const u = U.understand(alts), c = u.c;
     if (logRec) { logRec.type = c.type; logRec.via = u.fixed ? 'yerel (onarıldı)' : 'yerel'; logRec.heard = alts.slice(0, 4); }
-    if (U.certain(c, u.text)) {
-      if (root.UmayAI && UmayAI.available && /^(call|sms|open)$/.test(c.type)) c.retry = u.text;
-      return (await runCmd(c, u.names)) === true;
+    if (c.type === 'repeat') c.last = last;
+    if (U.certain(c, u.text, AI())) {
+      lastCmd = c.type;
+      if (AI() && /^(call|sms|open)$/.test(c.type)) c.retry = u.text;
+      const more = (await runCmd(c, u.names)) === true;
+      if (root.UmayAI && UmayAI.note && !/^(look|repeat|cancel|sos)$/.test(c.type)) UmayAI.note(text, recent !== last ? recent : '[' + c.type + ']');
+      return more;
     }
     return (await viaAI(text, alts, c, u.names)) === true;
   }
@@ -605,9 +712,10 @@
     try { return await listenOnce('command'); } catch (e) { return ''; }
   }
 
-  async function converse() {
-    const text = await listen('command');
-    if (!text) return;
+  async function converse(follow) {
+    const text = follow ? await listenQuiet() : await listen('command');
+    if (!text) { if (!follow && !stopAll) await say('Duyamadım. Hazır olunca düğmeye tekrar dokunun.'); return; }
+    if (follow) A().show(text, 'user');
     let cur = text, turns = 0;
     while (cur && turns < 25 && !stopAll) {
       const more = await handleText(cur);
@@ -693,13 +801,15 @@
   let curState = 'idle';
   root.addEventListener('umay:state', (e) => { curState = e.detail; });
   U.tap = async function () {
+    if (N() && N().sosCancel) { const s = await N().sosCancel().catch(() => ({})); if (s && s.was) { vib(); return; } }      // acil durum geri sayımı: düğme onu durdurur
     if (!busy) return run();
     vib();
+    if (sosArm) { sosArm = false; return hush(); }
     if (curState === 'speaking' && skip) return hush();
     stopAll = true; await hush(); try { await N().stopListen(); } catch (e) {}
   };
   /* Ekrandaki kısayollar */
-  U.quick = (c) => { if (busy) return; return session(async () => { logRec = null; const more = await runCmd(c, []); if (more) await converse(); }); };
+  U.quick = (c) => { if (busy) return; return session(async () => { logRec = null; const more = await runCmd(c, []); if (more) await converse(true); }); };
 
   async function run() {
     if (busy) return;

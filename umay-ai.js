@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite'];
-  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'agent', 'look', 'share', 'stop_share', 'read_notifications', 'threat_on', 'threat_off', 'nav_stop', 'nav_info', 'chat', 'help', 'cancel'];
+  const ACTIONS = ['call', 'sms', 'alarm', 'open_app', 'volume', 'time', 'date', 'battery', 'navigate', 'translate', 'whatsapp', 'search', 'tap', 'type_text', 'scroll', 'back', 'home', 'read_screen', 'agent', 'look', 'share', 'stop_share', 'read_notifications', 'threat_on', 'threat_off', 'nav_stop', 'nav_info', 'note', 'read_notes', 'weather', 'repeat', 'status', 'set_emergency_contact', 'emergency', 'chat', 'help', 'cancel'];
   const SCHEMA = {
     type: 'OBJECT',
     properties: {
@@ -13,6 +13,7 @@
       hour: { type: 'INTEGER' }, minute: { type: 'INTEGER' }, minutes_from_now: { type: 'INTEGER' },
       kind: { type: 'STRING' }, app: { type: 'STRING' }, query: { type: 'STRING' }, direction: { type: 'INTEGER' }, destination: { type: 'STRING' },
       target_language: { type: 'STRING' }, target_code: { type: 'STRING' },
+      next: { type: 'STRING' },
       reply: { type: 'STRING' }
     },
     required: ['action', 'reply']
@@ -33,19 +34,33 @@ Her cümle için JSON ile TEK bir eylem seç:
 - whatsapp: WhatsApp ile mesaj. name = kişi, text = mesaj metni (söylenmediyse boş). sms ve whatsapp için: "gönderir misin", "atar mısın", "lütfen", "şu mesajı" gibi istek sözleri mesaj metni DEĞİLDİR; yalnızca bunlar söylendiyse text boş kalsın. name = söylenen adın ve soyadın tamamı, eksiz ("Ahmet Eren'e" -> "Ahmet Eren").
 - search: bir uygulamada arama (YouTube, Spotify, Google, Harita, Trendyol). app = uygulama, query = aranacak şey.
 - agent: telefondaki bir uygulamada birden çok adımlı iş ("şuna gir şunu yap", "Instagram'da şu kişiye bak", "ayarlardan wifi'yi aç"). text = hedefin tam cümlesi.
-- look: kullanıcı kameraya bakılmasını istiyor. kind = scene (önümde/etrafımda ne var), money (elimdeki para), color (bu ne renk), read (şunu oku, ne yazıyor, tabela/etiket/menü), bus (hangi otobüs/tramvay geliyor), traffic (trafik/yaya ışığı), product (bu ne ürün, son kullanma tarihi), find (kapı, asansör, tuvalet, merdiven, çıkış gibi bir şeyi bul; query = aranan şey).
+- look: kullanıcı kameraya bakılmasını istiyor. kind = scene (önümde/etrafımda ne var), money (elimdeki para), color (bu ne renk), read (şunu oku, ne yazıyor, tabela/etiket/menü), bus (hangi otobüs/tramvay geliyor), traffic (trafik/yaya ışığı), ask (kameradaki görüntüyle ilgili başka her soru: "masada kaç bardak var", "kapı açık mı", "bu gömlek ütülü mü", "yanımdaki sandalye boş mu", "peki solunda ne var"; query = sorunun tam hali), product (bu ne ürün, son kullanma tarihi), find (kapı, asansör, tuvalet, merdiven, çıkış gibi bir şeyi bul; query = aranan şey).
 - share: konumumu yakınıma paylaş. stop_share: paylaşımı durdur. read_notifications: yeni mesajlarımı/bildirimlerimi oku.
 - tap: ekrandaki bir yazıya/düğmeye dokun, text = yazısı. type_text: açık yazı alanına yaz, text = yazı. scroll: direction 1 aşağı, -1 yukarı. back: geri. home: ana ekran. read_screen: ekrandakini oku.
+- note: kısa not al, text = not. read_notes: notlarımı oku. weather: hava durumu (direction = 1 ise yarın). repeat: son söylediğini tekrarla. status: saat, pil, mod gibi genel durum özeti.
+- set_emergency_contact: acil durum kişisini belirle ya da değiştir. emergency: YALNIZCA kullanıcı gerçekten tehlikedeyse ya da yakınına acil haber verilmesini istiyorsa; "yardım eder misin" gibi sıradan yardım istekleri acil durum DEĞİLDİR.
 - chat: sohbet, bilgi sorusu ya da yukarıdakilere uymayan her şey. reply = kısa, doğal, kibar cevap.
 - help: neler yapabildiğini sorarsa. cancel: vazgeçerse.
+Birden çok iş istenirse ("önce şunu yap sonra bunu"): ilk işi action ile seç, kalanını kullanıcının ağzından tam bir cümle olarak next alanına yaz. Tek iş varsa next boş kalsın.
+Anlama: cümle bozuk ya da yarımsa önce tanıyıcının diğer tahminlerine, [Durum] bilgisine ve önceki konuşmaya bakarak en olası niyeti bul. Benzer sesli kelimeleri düşün. Niyet büyük ölçüde belliyse doğrudan eylemi seç; gerçekten iki anlam arasında kaldıysan chat seç ve reply ile tek kısa soru sor ("Ahmet'i aramamı mı, ona mesaj atmamı mı istiyorsunuz?"). "Anlamadım" deyip bırakma.
+Yapamayacağın bir şey istenirse bunu açıkça söyle ve yapabildiğin en yakın şeyi öner. Yapmadığın bir işi yapılmış gibi söyleme.
 Kurallar: reply her zaman Türkçe (translate hariç), komut cevapları en fazla 2 kısa cümle, sohbet/bilgi cevapları en fazla 4 cümle, sesli okunacağı için sade; sayıları rakamla değil yazıyla yaz; emoji, madde işareti ve biçimlendirme kullanma.
 Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, hukuki ya da güvenlikle ilgili konularda kullanıcıyı uzmana yönlendir.`;
 
   const U = { history: [], last: null };
   Object.defineProperty(U, 'key', { get: () => (root.UMAY_AI && root.UMAY_AI.key) || '' });
   Object.defineProperty(U, 'gkey', { get: () => (root.UMAY_AI && root.UMAY_AI.groq) || '' });
-  Object.defineProperty(U, 'hasGemini', { get: () => !!U.key && online() && !(U.disabledUntil && Date.now() < U.disabledUntil) });
-  Object.defineProperty(U, 'available', { get: () => (!!U.key || !!U.gkey) && online() && !(U.disabledUntil && Date.now() < U.disabledUntil) });
+  /* Bir sağlayıcı ya da model hata verirse yalnızca o bir süre atlanır; diğeri çalışmaya devam eder. */
+  const off = {}, prov = (m) => (m.indexOf('groq:') === 0 ? 'groq' : 'gemini'), up = (k) => !(off[k] > Date.now());
+  function fail(m, e) {
+    if (!e) return;
+    if (e.status === 401 || e.status === 403 || /api.?key not valid/i.test(e.message || '')) off[prov(m)] = Date.now() + 600000;
+    else if (e.status === 429) off[m] = Date.now() + 45000;
+    else if (e.status === 404) off[m] = Date.now() + 3600000;
+  }
+  Object.defineProperty(U, 'hasGemini', { get: () => !!U.key && online() && up('gemini') && MODELS.some(up) });
+  Object.defineProperty(U, 'hasGroq', { get: () => !!U.gkey && online() && up('groq') && GROQ_MODELS.some(up) });
+  Object.defineProperty(U, 'available', { get: () => U.hasGemini || U.hasGroq });
 
   /* Gözlük kamerası seçiliyken telefon internetsiz bir Wi-Fi'dadır: istekler yerel köprüden, mobil veriyle gider. */
   const esp = () => !!(root.UmayApp && UmayApp.esp && UmayApp.esp());
@@ -90,7 +105,7 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
 
   /* Bir model için denemeler: önce şemalı+düşünmesiz (hızlı), 400 gelirse sadeleştir. */
   /* Groq (OpenAI uyumlu, çok hızlı): yalnızca metin. Şemayı JSON alan listesi olarak istemde anlatırız. */
-  const GROQ_MODELS = ['groq:openai/gpt-oss-20b', 'groq:openai/gpt-oss-120b'];
+  const GROQ_MODELS = ['groq:openai/gpt-oss-120b', 'groq:openai/gpt-oss-20b']       /* büyük model daha iyi anlar; gecikirse küçüğü de başlar */;
   function schemaHint(sc) {
     if (!sc || !sc.properties) return '';
     return '\nCevabı SADECE tek bir JSON nesnesi olarak ver. Alanlar: ' + Object.keys(sc.properties).map((k) => { const p = sc.properties[k]; return k + (p.enum ? ' (' + p.enum.join(' | ') + ')' : ''); }).join(', ') + '. Gerekli: ' + (sc.required || []).join(', ') + '.';
@@ -159,13 +174,13 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
     models = models.filter((m) => !(media && m.indexOf('groq:') === 0));
     return new Promise((resolve, reject) => {
       let i = 0, running = 0, done = false, lastErr = null, timer = null;
-      function fatal(e) { return e && (e.status === 401 || e.status === 403); }
       function launch() {
+        while (i < models.length && !(up(prov(models[i])) && up(models[i]))) i++;
         if (done || i >= models.length) { if (!done && running === 0) { done = true; reject(lastErr || new Error('cevap alınamadı')); } return; }
         const m = models[i++]; running++;
         clearTimeout(timer); timer = setTimeout(launch, 1600);
         runModel(m, contents, opt, valid).then((r) => { if (!done) { done = true; clearTimeout(timer); U.last = m; resolve(r); } },
-          (e) => { lastErr = e; running--; if (done) return; if (fatal(e)) { done = true; clearTimeout(timer); reject(e); return; } launch(); });
+          (e) => { fail(m, e); lastErr = e; running--; if (!done) launch(); });
       }
       launch();
     });
@@ -177,22 +192,48 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
     const all = g.concat(m);
     return U.last && all.indexOf(U.last) > 0 ? [U.last].concat(all.filter((x) => x !== U.last)) : all;
   }
-  function guard(e) {
-    if (e && e.status === 429) U.disabledUntil = Date.now() + 45000;
-    if (e && (e.status === 401 || e.status === 403)) U.disabledUntil = Date.now() + 600000;
-  }
 
   /* text: kullanıcının söylediği cümle. Döner: {action, name, text, ..., reply} */
-  U.ask = async function (text, alts) {
+  U.ask = async function (text, alts, ctx) {
     if (!U.key && !U.gkey) throw new Error('anahtar yok');
     const other = (alts || []).filter((a) => a && a !== text).slice(0, 4);
-    const contents = U.history.slice(-14).concat([{ role: 'user', parts: [{ text: other.length ? text + '\n(Tanıyıcının diğer tahminleri: ' + other.join(' | ') + ')' : text }] }]);
+    const contents = U.history.slice(-14).concat([{ role: 'user', parts: [{ text: text + (other.length ? '\n(Tanıyıcının diğer tahminleri: ' + other.join(' | ') + ')' : '') + (ctx ? '\n[Durum: ' + ctx + ']' : '') }] }]);
     try {
       const r = await hedged(modelOrder(), contents, { sys: SYS, schema: SCHEMA, tokens: 450 }, (x) => x && ACTIONS.includes(x.action));
       U.history.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: r.reply || ('[' + r.action + ']') }] });
       if (U.history.length > 24) U.history = U.history.slice(-24);
       return r;
-    } catch (e) { guard(e); throw e; }
+    } catch (e) { throw e; }
+  };
+  /* Yapay zekasız yapılan işleri de hatırlatır: "onu da ara", "peki solunda ne var" çözülebilsin. */
+  U.note = function (text, reply) {
+    if (!text) return;
+    U.history.push({ role: 'user', parts: [{ text: String(text).slice(0, 300) }] }, { role: 'model', parts: [{ text: String(reply || 'Yapıldı.').slice(0, 400) }] });
+    if (U.history.length > 24) U.history = U.history.slice(-24);
+  };
+  /* Yerel arama bulamadı: söylenen isim bu listedekilerden hangisi olabilir? Listede yoksa ''. */
+  const PSCHEMA = { type: 'OBJECT', properties: { name: { type: 'STRING' } }, required: ['name'] };
+  U.pickName = async function (said, names, what) {
+    if (!names.length) return '';
+    const r = await hedged(modelOrder(), [{ role: 'user', parts: [{ text: 'Söylenen: ' + said + '\nListe:\n' + names.join('\n') }] }],
+      { sys: 'Konuşma tanımadan gelen bozuk olabilecek bir söz ile ' + what + ' listesi verilir. Söylenenle kastedilen kaydı seç ve name alanına listedeki yazılışıyla AYNEN yaz. Ses benzerliğini, lakapları ve akrabalık sözlerini düşün. Makul bir aday yoksa name boş olsun.', schema: PSCHEMA, tokens: 300, temp: 0 }, (x) => x && typeof x.name === 'string');
+    return names.indexOf(r.name) >= 0 ? r.name : '';
+  };
+  /* Bir iş yarıda kaldı: kullanıcıya ne olduğunu ve şimdi ne yapabileceğini söyler. */
+  const RSCHEMA = { type: 'OBJECT', properties: { reply: { type: 'STRING' } }, required: ['reply'] };
+  U.rescue = async function (text, type, err) {
+    const r = await hedged(modelOrder(), [{ role: 'user', parts: [{ text: 'Kullanıcı dedi: ' + text + '\nYapılmaya çalışılan iş: ' + type + '\nTeknik hata: ' + String(err).slice(0, 200) }] }],
+      { sys: 'Sen UMAY\'sın: görme engelli kullanıcının sesli asistanı. Bir iş hata verdi. En fazla iki kısa Türkçe cümleyle ne olduğunu sade dille söyle ve kullanıcının şimdi yapabileceği tek bir şeyi öner. İşin yapıldığını söyleme, teknik terim kullanma, emin olmadığın nedeni kesinmiş gibi söyleme.', schema: RSCHEMA, tokens: 300, temp: 0.2, timeout: 7000 }, (x) => x && typeof x.reply === 'string');
+    return r.reply.trim();
+  };
+
+  /* Hava durumu (Open-Meteo, anahtarsız). Konum yaklaşık 1 km'ye yuvarlanır. */
+  const SKY = [[[0], 'açık'], [[1, 2], 'parçalı bulutlu'], [[3], 'kapalı'], [[45, 48], 'sisli'], [[51, 53, 55, 56, 57], 'çiseleyen yağmurlu'], [[61, 63, 65, 66, 67, 80, 81, 82], 'yağmurlu'], [[71, 73, 75, 77, 85, 86], 'karlı'], [[95, 96, 99], 'gök gürültülü fırtınalı']];
+  U.weather = async function (lat, lon, day) {
+    const r = await net('https://api.open-meteo.com/v1/forecast?latitude=' + Number(lat).toFixed(2) + '&longitude=' + Number(lon).toFixed(2) + '&current=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=2');
+    const j = await r.json(); if (!r.ok || !j.daily) throw new Error('hava durumu alınamadı');
+    const d = j.daily, k = day ? 1 : 0, sky = (c) => (SKY.find((s) => s[0].includes(c)) || [0, 'değişken'])[1];
+    return { now: day ? null : Math.round(j.current.temperature_2m), sky: sky(day ? d.weather_code[k] : j.current.weather_code), max: Math.round(d.temperature_2m_max[k]), min: Math.round(d.temperature_2m_min[k]), rain: Math.round(d.precipitation_probability_max[k] || 0), wind: day ? 0 : Math.round(j.current.wind_speed_10m || 0), code: day ? d.weather_code[k] : Math.max(d.weather_code[0], j.current.weather_code) };
   };
 
 
@@ -207,7 +248,7 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
     if (mode === 'dictate') {
       const contents = [{ role: 'user', parts: [audio, { text: 'Bu ses kaydını Türkçe yazıya dök. Yalnızca söylenen sözleri yaz, yorum katma. Sessiz ya da anlaşılmazsa heard boş olsun.' + hint }] }];
       try { return await hedged(modelOrder(), contents, { sys: 'Sen bir konuşma yazıya dökme aracısın. Türkçe konuşmayı aynen, noktalama ile yaz.', schema: DSCHEMA, tokens: 200, temp: 0, timeout: 12000 }, (x) => x && typeof x.heard === 'string'); }
-      catch (e) { guard(e); throw e; }
+      catch (e) { throw e; }
     }
     const contents = U.history.slice(-8).concat([{ role: 'user', parts: [audio, { text: 'Yukarıdaki ses kaydı kullanıcının telefona verdiği sesli komut. Önce heard alanına söyleneni aynen yaz, sonra işi seç.' + hint }] }]);
     try {
@@ -215,7 +256,7 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
       U.history.push({ role: 'user', parts: [{ text: r.heard || '(anlaşılmadı)' }] }, { role: 'model', parts: [{ text: r.reply || ('[' + r.action + ']') }] });
       if (U.history.length > 24) U.history = U.history.slice(-24);
       return r;
-    } catch (e) { guard(e); throw e; }
+    } catch (e) { throw e; }
   };
 
   /* Ekran ajanı: hedef + ekrandaki öğeler -> sıradaki tek adım. */
@@ -230,7 +271,7 @@ Kurallar: Şifre, ödeme, para gönderme, hesap silme gibi işlemleri ASLA yapma
     if (!U.key && !U.gkey) throw new Error('anahtar yok');
     const txt = 'Hedef: ' + goal + '\nYapılanlar: ' + (steps.length ? steps.join(' → ') : 'henüz yok') + '\nEkran:\n' + screen;
     try { return await hedged(modelOrder(), [{ role: 'user', parts: [{ text: txt }] }], { sys: ASYS, schema: ASCHEMA, tokens: 200, temp: 0.2, timeout: 9000 }, (x) => x && AOPS.includes(x.op)); }
-    catch (e) { guard(e); throw e; }
+    catch (e) { throw e; }
   };
 
   /* Kamera karesine bakar. kind: scene | money | color | read. Döner: {reply, text, lang, tr} */
@@ -244,15 +285,16 @@ Kurallar: Şifre, ödeme, para gönderme, hesap silme gibi işlemleri ASLA yapma
     traffic: 'Fotoğraftaki trafik ışığının ya da yaya ışığının rengini söyle (kırmızı, yeşil, sarı, görünmüyor). ASLA "güvenle geçebilirsiniz" deme. Yeşilse bile mutlaka "Yeşil görünüyor, yine de araç seslerini dinleyin" gibi uyar. Işık net görünmüyorsa bunu söyle. reply alanına yaz.',
     product: 'Fotoğraftaki ürünün adını, markasını ve varsa son kullanma tarihini oku. Tarih net değilse tahmin etme, "net okuyamadım" de. Tıbbi tavsiye verme. reply alanına yaz.',
     find: 'Kullanıcının aradığı şeyi (kullanıcı mesajında yazılı) fotoğrafta bul. Görüyorsan yönünü (solunuzda, önünüzde, sağınızda) ve yaklaşık uzaklığını adım cinsinden söyle. Görmüyorsan "göremiyorum, kamerayı yavaşça sağa ya da sola çevirin" de. reply alanına yaz.',
+    ask: 'Kullanıcının fotoğrafla ilgili sorusunu doğrudan cevapla: önce cevap, gerekirse tek cümle ayrıntı. Yönleri "solunuzda, önünüzde, sağınızda" ile ver. Sorulan şey fotoğrafta yoksa ya da net değilse bunu söyle ve kamerayı nereye çevirmesi gerektiğini öner. Yol güvenliği sorulursa asla "güvenli" deme, araç seslerini dinlemesini hatırlat. reply alanına yaz.',
     walk: 'Kullanıcı yürüyor ve her birkaç saniyede bir fotoğraf geliyor. Yalnızca yürüyüş için önemli olan (engel, merdiven, çukur, araç, kalabalık, kapı, yol ayrımı) şeyleri TEK kısa cümleyle söyle. Önemli bir şey yoksa reply boş bırak.',
     read: 'Fotoğraftaki yazıları (tabela, etiket, menü, ilaç kutusu, belge) oku. text = görünen yazının tamamı sırasıyla, lang = yazının dili (BCP-47: tr, en, de...). Yazı Türkçe değilse tr = Türkçe çevirisi, Türkçeyse tr = boş. Yazı yoksa text boş bırak, reply = "Yazı göremedim". İlaç kutusunda tıbbi tavsiye verme, yalnızca yazanı oku. reply = text alanının çok kısa özeti.'
   };
   U.look = async function (kind, b64, extra) {
     if (!U.key) throw new Error('anahtar yok');
     const k = VSYS[kind] ? kind : 'scene';
-    const contents = [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, { text: kind === 'read' ? 'Yazıyı oku.' : kind === 'money' ? 'Bu parayı say.' : kind === 'color' ? 'Bu ne renk?' : kind === 'find' ? ('Aradığım şey: ' + (extra || 'kapı')) : kind === 'bus' ? 'Hangi otobüs bu?' : kind === 'traffic' ? 'Işık ne renk?' : kind === 'product' ? 'Bu ne ürün?' : kind === 'walk' ? 'Yürüyorum, önemli bir şey var mı?' : 'Önümde ne var?' }] }];
+    const contents = [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, { text: kind === 'read' ? 'Yazıyı oku.' : kind === 'money' ? 'Bu parayı say.' : kind === 'color' ? 'Bu ne renk?' : kind === 'find' ? ('Aradığım şey: ' + (extra || 'kapı')) : kind === 'ask' ? ('Soru: ' + (extra || 'Önümde ne var?')) : kind === 'bus' ? 'Hangi otobüs bu?' : kind === 'traffic' ? 'Işık ne renk?' : kind === 'product' ? 'Bu ne ürün?' : kind === 'walk' ? 'Yürüyorum, önemli bir şey var mı?' : 'Önümde ne var?' }] }];
     try { return await hedged(modelOrder(), contents, { sys: VSYS.base + '\n' + VSYS[k], schema: VSCHEMA, tokens: kind === 'walk' ? 120 : 700, timeout: 14000 }, (x) => x && typeof x.reply === 'string'); }
-    catch (e) { guard(e); throw e; }
+    catch (e) { throw e; }
   };
   /* Bağlantıyı önceden ısıt (ilk sorgu gecikmesini azaltır). */
   U.warm = function () {

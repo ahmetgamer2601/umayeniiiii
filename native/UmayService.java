@@ -100,11 +100,9 @@ public class UmayService extends LifecycleService {
     private final Handler mainH = new Handler(Looper.getMainLooper());
     private SensorManager sensM;
     private SensorEventListener shakeL;
-    private int shakeN = 0;
-    private long shakeFirst = 0, shakeLast = 0;
     volatile boolean wantSnap = false;
     volatile byte[] snapJpeg = null;
-    private boolean sosPending = false;
+    private volatile boolean sosPending = false;
     private Runnable sosRun;
     private BroadcastReceiver batR;
     private boolean bat15 = false, bat5 = false;
@@ -795,6 +793,8 @@ public class UmayService extends LifecycleService {
     /* ---------- acil durum (sallama), düşme algılama, pil uyarısı, konum paylaşımı ---------- */
     private boolean fallMode = false;
     private volatile boolean fallOn = true;
+    private volatile boolean shakeOn = true;
+    private final UmayShake shake = new UmayShake();
     private long fallPrefAt = 0;
     private long ffStart = 0, ffEnd = 0, impactAt = 0;
     private boolean freeFall = false;
@@ -813,11 +813,9 @@ public class UmayService extends LifecycleService {
                         double g = Math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]);
                         long t = System.currentTimeMillis();
                         fallStep(g, t);
-                        if (g < 30.0) return;                              // ~3g: yürüme/koşmadan belirgin şekilde güçlü sallama
-                        if (t - shakeLast < 180) return;
-                        shakeLast = t;
-                        if (t - shakeFirst > 2200) { shakeFirst = t; shakeN = 0; }
-                        if (++shakeN >= 4) { shakeN = 0; shakeFirst = 0; if (sosPending) cancelSos(true); else startSosCountdown("Acil durum mesajı sekiz saniye içinde gönderilecek. İptal etmek için bildirime dokunun.", 8000, false); }
+                        if (!shake.add(e.values[0], e.values[1], e.values[2], t)) return;
+                        if (sosPending) cancelSos(true);
+                        else if (shakeOn) startSosCountdown("Acil durum mesajı sekiz saniye içinde gönderilecek. İptal etmek için ekrandaki büyük düğmeye ya da bildirime dokunun.", 8000, false);
                     }
                     @Override public void onAccuracyChanged(Sensor s, int a) { }
                 };
@@ -842,8 +840,13 @@ public class UmayService extends LifecycleService {
 
     /** Düşme: serbest düşüş (g az) -> sert çarpma -> hareketsizlik. Sonra 15 sn içinde yanıt yoksa acil mesaj. */
     private void fallStep(double g, long t) {
-        if (t - fallPrefAt > 5000) { fallPrefAt = t; fallOn = getSharedPreferences("umay", Context.MODE_PRIVATE).getBoolean("fall", true); }
-        if (sosPending) return;
+        if (t - fallPrefAt > 5000) {
+            fallPrefAt = t;
+            android.content.SharedPreferences sp = getSharedPreferences("umay", Context.MODE_PRIVATE);
+            fallOn = sp.getBoolean("fall", true);
+            shakeOn = sp.getBoolean("shake", true);
+        }
+        if (sosPending || (impactAt == 0 && shake.isQuiet(t))) return;
         if (impactAt == 0 && !fallOn) return;
         if (impactAt != 0) {                                               // çarpma sonrası hareketsizlik izleme
             if (t - impactAt > 1500) stillDev = Math.max(stillDev, Math.abs(g - 9.81));
@@ -856,7 +859,7 @@ public class UmayService extends LifecycleService {
         }
         if (g < 3.0) {
             if (ffStart == 0) ffStart = t;
-            if (t - ffStart >= 120) { freeFall = true; ffEnd = t; }
+            if (t - ffStart >= 180) { freeFall = true; ffEnd = t; }
         } else {
             ffStart = 0;
             if (freeFall && t - ffEnd < 1000 && g > 24.0) { impactAt = t; stillDev = 0; }
@@ -879,8 +882,14 @@ public class UmayService extends LifecycleService {
 
     private void startSosCountdown(String prompt, long delayMs, boolean fall) {
         if (sosPending) return;
-        if (UmaySos.contactNumber(this).isEmpty()) { speakInfo("Acil durum kişisi ayarlı değil. UMAY uygulamasından belirleyin."); return; }
+        if (UmaySos.contactNumber(this).isEmpty()) {
+            long now = System.currentTimeMillis();
+            shake.quiet(now, 20000);
+            if (!isMuted() && shake.noContactDue(now)) speakInfo("Acil durum kişisi ayarlı değil. Belirlemek için, acil durum kişisini belirle deyin.");      // takılıp durmasın: on dakikada en çok bir kez
+            return;
+        }
         sosPending = true;
+        shake.quiet(System.currentTimeMillis(), 2500);               // hâlâ süren aynı sallama iptal sayılmasın
         fallMode = fall;
         buzz();
         speakInfo(prompt);
@@ -903,6 +912,7 @@ public class UmayService extends LifecycleService {
         sosRun = new Runnable() {
             @Override public void run() {
                 sosPending = false;
+                shake.quiet(System.currentTimeMillis(), 60000);
                 final boolean wasFall = fallMode;
                 try { NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(NOTIF_ID + 1); } catch (Throwable e) { }
                 workExec.execute(new Runnable() {
@@ -921,9 +931,18 @@ public class UmayService extends LifecycleService {
         mainH.postDelayed(sosRun, delayMs);
     }
 
+    /** Arayüzdeki büyük düğme ya da "iptal" sözü. Geri sayım yoksa false. */
+    static boolean cancelPendingSos() {
+        final UmayService s = inst;
+        if (s == null || !s.sosPending) return false;
+        s.mainH.post(new Runnable() { @Override public void run() { s.cancelSos(true); } });
+        return true;
+    }
+
     private void cancelSos(boolean speak) {
         if (!sosPending) return;
         sosPending = false;
+        shake.quiet(System.currentTimeMillis(), 20000);
         if (sosRun != null) mainH.removeCallbacks(sosRun);
         try { NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(NOTIF_ID + 1); } catch (Throwable e) { }
         if (speak) speakInfo("Acil durum iptal edildi.");

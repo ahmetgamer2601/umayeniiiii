@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' data: blob: https://generativelanguage.googleapis.com https://api.groq.com https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' data: blob: https://generativelanguage.googleapis.com https://api.groq.com https://api.open-meteo.com https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#060b15">
 <meta name="color-scheme" content="dark">
 <title>UMAY</title>
@@ -90,18 +90,18 @@
     <button class="btn" id="cmdlog" type="button" data-native>Komut kayıtlarını göster</button>
     <textarea id="cmdlogbox" rows="8" readonly hidden aria-label="Komut kayıtları"></textarea>
   </div>
-  <p class="note">UMAY bir prototiptir; baston, rehber köpek ya da refakatçinin yerine geçmez. Nesne algılama telefonda yapılır. Sesli komutlarınız konuşma tanıma servisine, yalnızca siz sorduğunuzda görüntü yapay zekaya, yol tarifi istediğinizde konumunuz harita servisine gönderilir. Harita verisi: © OpenStreetMap katkıcıları.</p>
+  <p class="note">UMAY bir prototiptir; baston, rehber köpek ya da refakatçinin yerine geçmez. Nesne algılama telefonda yapılır. Sesli komutlarınız konuşma tanıma servisine, yalnızca siz sorduğunuzda görüntü yapay zekaya, yol tarifi ya da hava durumu istediğinizde konumunuz ilgili servise gönderilir. Harita verisi: © OpenStreetMap katkıcıları.</p>
   <div class="stats"><span id="s-ms"></span><span id="s-fps"></span><span id="s-eng"></span><span id="s-voice"></span></div>
 </dialog>
 
 <script src="umay-lines.js?v=40"></script>
 <script src="umay-voice.js?v=40"></script>
 <script src="core.js?v=40"></script>
-<script src="umay-nlu.js?v=40"></script>
+<script src="umay-nlu.js?v=43"></script>
 <script src="ai-config.js"></script>
-<script src="umay-ai.js?v=42"></script>
-<script src="app.js?v=42"></script>
+<script src="umay-ai.js?v=43"></script>
+<script src="app.js?v=43"></script>
 <script src="umay-ui.js?v=40"></script>
-<script src="voice-cmd.js?v=42"></script>
+<script src="voice-cmd.js?v=43"></script>
 </body>
 </html>
