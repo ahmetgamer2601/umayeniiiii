@@ -24,7 +24,9 @@ jobs:
       - name: İmza anahtarını sakla (güncellemede uygulamayı silmek gerekmesin)
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
+          path: |
+            ~/.android/debug.keystore
+            ~/.config/.android/debug.keystore
           key: umay-debug-keystore-v1
       - name: Paketleri kur
         run: npm ci
