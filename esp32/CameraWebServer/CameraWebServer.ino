@@ -67,8 +67,8 @@ void setup() {
   //                      for larger pre-allocated frame buffer.
   if (config.pixel_format == PIXFORMAT_JPEG) {
     if (psramFound()) {
-      config.jpeg_quality = 10;
-      config.fb_count = 3;  // 2 iken gonderim sirasinda her ikinci kare kaciyordu (12 fps)
+      config.jpeg_quality = 12;  // kalabalik sahnede kareler buyuyup yayini yavaslatmasin
+      config.fb_count = 3;  // biri gonderilirken sensor bos bellek bulsun
       config.grab_mode = CAMERA_GRAB_LATEST;
     } else {
       // Limit the frame size when PSRAM is not available
@@ -102,10 +102,7 @@ void setup() {
     s->set_brightness(s, 1);   // up the brightness just a bit
     s->set_saturation(s, -2);  // lower the saturation
   }
-  // drop down frame size for higher initial frame rate
-  if (config.pixel_format == PIXFORMAT_JPEG) {
-    s->set_framesize(s, FRAMESIZE_SVGA);  // 800x600: bu sensorde VGA ile ayni hizda, daha net
-  }
+  // Yayin boyutu yukarida config.frame_size ile ayarlanir
 
 #if defined(CAMERA_MODEL_M5STACK_WIDE) || defined(CAMERA_MODEL_M5STACK_ESP32CAM)
   s->set_vflip(s, 1);
@@ -113,7 +110,13 @@ void setup() {
 #endif
 
 #if defined(CAMERA_MODEL_ESP32S3_EYE)
-  s->set_vflip(s, 1);
+  if (s->id.PID == OV5640_PID) {
+    // OV5640'ta vflip hizi 26 fps'den 14 fps'ye dusuruyor (olculdu). hmirror dusurmuyor; goruntu vflip'e gore 180 derece donuk olur, yazilar ayna olmaz.
+    s->set_vflip(s, 0);
+    s->set_hmirror(s, 1);
+  } else {
+    s->set_vflip(s, 1);
+  }
 #endif
 
 // Setup LED FLash if LED pin is defined in camera_pins.h
@@ -125,7 +128,7 @@ void setup() {
 
   // Kendi Wi-Fi ağını (Access Point) başlat
   WiFi.softAP(ssid, password);
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  WiFi.setTxPower(WIFI_POWER_15dBm);  // kapsama icin 8.5 dBm yerine
   WiFi.setSleep(false);
 
   Serial.println("");
