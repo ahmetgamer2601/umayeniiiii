@@ -724,3 +724,9 @@ Yirmi metre sonra düz devam edin.|b2b943d6a5.ogg
 Kırk metre sonra düz devam edin.|a0446bf898.ogg
 Elli metre sonra düz devam edin.|b6d2fec30b.ogg
 Hangisi olduğunu anlayamadım. Kişinin adını ve soyadını söyleyerek tekrar deneyin.|e87834ec7d.ogg
+Gözlük kamerası bağlandı.|0d8fb7d3ea.ogg
+Gözlük kamerası yeniden bağlandı.|a05ca85c44.ogg
+Değişiklik için kamerayı kapatıp yeniden açın.|909e15677a.ogg
+Gözlük kamerası yalnızca Android uygulamasında çalışır.|d4667bb6e5.ogg
+Gözlük kamerasına bağlanılamıyor.|4ec12f1922.ogg
+Dikkat, gözlük kamerasının bağlantısı koptu.|e99b2ea088.ogg

@@ -12,8 +12,8 @@
   };
 
   /* ---------- ayarlar ---------- */
-  el.contrast = $('contrast'); el.big = $('big'); el.preview = $('preview'); el.introAlways = $('introAlways'); el.live = $('live'); el.rateinfo = $('rateinfo');
-  const DEF = { thr: 0.45, rep: 10, rate: 1.0, fps: 4, boxes: true, speakOn: true, vibrate: true, natural: true, contrast: false, big: false, preview: true, introAlways: false };
+  el.contrast = $('contrast'); el.big = $('big'); el.preview = $('preview'); el.introAlways = $('introAlways'); el.live = $('live'); el.rateinfo = $('rateinfo'); el.src = $('src'); el.espRot = $('espRot'); el.espRotRow = $('espRotRow');
+  const DEF = { thr: 0.45, rep: 10, rate: 1.0, fps: 4, boxes: true, speakOn: true, vibrate: true, natural: true, contrast: false, big: false, preview: true, introAlways: false, src: 'phone', espRot: 0 };
   let S = Object.assign({}, DEF);
   try { Object.assign(S, JSON.parse(localStorage.getItem('umay.settings') || '{}')); } catch (e) {}
   function saveS() { try { localStorage.setItem('umay.settings', JSON.stringify(S)); } catch (e) {} }
@@ -22,6 +22,7 @@
     el.boxes.checked = S.boxes; el.speakOn.checked = S.speakOn; el.vibrate.checked = S.vibrate; el.natural.checked = S.natural;
     el.preview.checked = !!S.preview; el.introAlways.checked = !!S.introAlways;
     el.contrast.checked = !!S.contrast; el.big.checked = !!S.big;
+    el.src.value = S.src; el.espRot.value = String(S.espRot); el.espRotRow.hidden = S.src !== 'esp32';
     document.body.classList.toggle('hc', !!S.contrast); document.body.classList.toggle('big', !!S.big);
     el.vThr.textContent = Math.round(S.thr * 100) + '%'; el.vRep.textContent = S.rep + ' sn';
     el.vRate.textContent = Number(S.rate).toFixed(2) + '×'; el.vFps.textContent = S.fps;
@@ -35,6 +36,12 @@
   el.contrast.addEventListener('change', () => { S.contrast = el.contrast.checked; saveS(); syncUI(); });
   ['preview', 'introAlways'].forEach((k) => el[k].addEventListener('change', () => { S[k] = el[k].checked; saveS(); }));
   el.big.addEventListener('change', () => { S.big = el.big.checked; saveS(); syncUI(); });
+  function srcChanged() {
+    S.src = el.src.value; S.espRot = Number(el.espRot.value); saveS(); syncUI();
+    if (running) setStatus('Değişiklik için kamerayı kapatıp yeniden açın.');
+  }
+  el.src.addEventListener('change', srcChanged);
+  el.espRot.addEventListener('change', srcChanged);
   el.natural.addEventListener('change', () => {
     S.natural = el.natural.checked; saveS();
     if (window.UmayVoice) { UmayVoice.enabled = S.natural; if (S.natural && running) UmayVoice.load(voiceStatus); }
@@ -241,7 +248,7 @@
   let nativeMode = false, natTimer = null;
   async function startNative(n) {
     setStatus('Arka plan servisi açılıyor…');
-    await n.startService({ thr: S.thr, rep: S.rep, fps: S.fps, rate: S.rate, vibrate: S.vibrate });
+    await n.startService({ thr: S.thr, rep: S.rep, fps: S.fps, rate: S.rate, vibrate: S.vibrate, src: S.src, espRot: S.espRot });
     attachNative(n);
   }
   /* Servis zaten çalışıyorsa (uygulama kapatılıp açılsa bile) arayüzü ona bağlar. */
@@ -253,7 +260,7 @@
     if (window.UmayVoice && S.natural) UmayVoice.load(voiceStatus);   // cevaplar için doğal ses
     previewLoop(n);
     let lastSay = null;
-    let bad = 0;
+    let bad = 0, hadErr = false;
     natTimer = setInterval(async () => {
       try {
         const st = await n.serviceStatus();
@@ -262,7 +269,8 @@
         emit('nav', st.nav || null);
         el.rateinfo.textContent = st.fps && previewOn ? st.fps.toFixed(1) + ' kare/sn' : '';
         el.sMs.textContent = st.ms + ' ms'; el.sFps.textContent = (st.fps || 0).toFixed(1) + ' kare/sn'; el.sEng.textContent = 'yerel ' + (st.info || '') + (st.depth ? ' · ' + st.depth : '');
-        if (st.err) setStatus(st.err, true);
+        if (st.err) { setStatus(st.err, true); hadErr = true; }
+        else if (hadErr) { hadErr = false; setStatus(''); }
         if (!st.running && ++bad >= 3 && nativeMode) { stop(true); setStatus(st.err || 'Servis durdu.', true); }
         else if (st.running) bad = 0;
       } catch (e) {}
@@ -303,8 +311,13 @@
       const nat = NAT();
       if (nat) {
         try { await startNative(nat); return; }
-        catch (e) { nativeMode = false; running = false; setStatus('Arka plan servisi açılamadı (' + (e && e.message || e) + '); tarayıcı moduna geçiliyor…', true); }
+        catch (e) {
+          nativeMode = false; running = false;
+          if (S.src === 'esp32') throw e;          // gözlük kamerası seçiliyken sessizce telefon kamerasına geçme
+          setStatus('Arka plan servisi açılamadı (' + (e && e.message || e) + '); tarayıcı moduna geçiliyor…', true);
+        }
       }
+      if (S.src === 'esp32') throw new Error('Gözlük kamerası yalnızca Android uygulamasında çalışır.');
       // sesi kullanıcı dokunuşuyla "uyandır" (iOS/Android kısıtı)
       if ('speechSynthesis' in window) { pickVoice(); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
       setStatus('Kamera açılıyor…');

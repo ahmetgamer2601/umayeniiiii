@@ -23,6 +23,7 @@ import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.os.Build;
 import android.os.IBinder;
@@ -85,6 +86,9 @@ public class UmayService extends LifecycleService {
     private final AtomicBoolean detBusy = new AtomicBoolean(false);
     private byte[] detBuf = null;
     private ProcessCameraProvider provider;
+    private volatile UmayEspCam esp;                  // kaynak ESP32 ise kullanılır
+    private boolean useEsp = false;
+    private int espRot = 0;
     private UmayDetector detector;
     private UmaySpeaker speaker;
     private UmayDepth depth;
@@ -165,6 +169,8 @@ public class UmayService extends LifecycleService {
             return START_NOT_STICKY;
         }
         if (running) return START_NOT_STICKY;
+        useEsp = intent != null && "esp32".equals(intent.getStringExtra("src"));
+        espRot = intent == null ? 0 : ((intent.getIntExtra("espRot", 0) / 90) % 4) * 90;
         running = true;
         stopped = false;
         alerts = false;
@@ -185,7 +191,7 @@ public class UmayService extends LifecycleService {
                     loadModel();
                     ContextCompat.getMainExecutor(UmayService.this).execute(new Runnable() {
                         @Override
-                        public void run() { bindCamera(); }
+                        public void run() { if (useEsp) startEsp(); else bindCamera(); }
                     });
                 } catch (Throwable e) {
                     err = "Model yüklenemedi: " + e;
@@ -510,6 +516,80 @@ public class UmayService extends LifecycleService {
         }
     }
 
+    /** Görüntü kaynağı olarak gözlükteki ESP32-S3 kamerasını açar. */
+    private void startEsp() {
+        if (stopped) return;
+        try {
+            final UmayEspCam c = new UmayEspCam(this);
+            esp = c;
+            c.start();
+            info = "ESP32 bekleniyor";
+            camExec.execute(new Runnable() {
+                @Override
+                public void run() { espLoop(c); }
+            });
+        } catch (Throwable e) {
+            err = "ESP32 kamerası açılamadı: " + e;
+            info = "hata";
+            stopFromError();
+        }
+    }
+
+    private void espLoop(UmayEspCam c) {
+        boolean up = false, ever = false;
+        double last = nowMs(), warnAt = nowMs() - 20000;      // ilk uyarı 10 sn sonra; tehdit modunda 30 sn'de bir
+        boolean warned = false;
+        long decodedAt = 0;
+        String pending = null;
+        while (!stopped) {
+            try {
+                byte[] j = c.take(400);
+                double now = nowMs();
+                if (j != null) {
+                    last = now;
+                    if (!up) {
+                        up = true;
+                        err = "";
+                        info = "çalışıyor (ESP32)";
+                        pending = ever ? "Gözlük kamerası yeniden bağlandı." : "Gözlük kamerası bağlandı.";
+                        ever = true;
+                    }
+                } else if (up && now - last > 3000) {         // görüntü yokken kullanıcı "engel yok" sanmasın
+                    up = false;
+                    warnAt = now;
+                    fps = 0;
+                    previewBoxes = "[]";
+                    pending = "Dikkat, gözlük kamerasının bağlantısı koptu.";
+                } else if (!up && now - warnAt > 30000 && (alerts || !warned)) {
+                    warnAt = now;
+                    warned = true;
+                    pending = "Gözlük kamerasına bağlanılamıyor.";
+                }
+                if (!up) { info = "ESP32 bekleniyor"; err = c.state; }
+                if (pending != null && !isMuted() && !sosPending) { speakInfo(pending); pending = null; }
+                if (j == null) continue;
+                long t = System.currentTimeMillis();
+                boolean need = wantSnap || t - previewWant < 1500 || (alerts && !isMuted());
+                if (!need || (!wantSnap && t - decodedAt < 80)) continue;      // gereksiz kareyi çözme (pil)
+                decodedAt = t;
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                Bitmap b = BitmapFactory.decodeByteArray(j, 0, j.length, o);
+                if (b == null) continue;                      // bozuk kare: atla
+                int w = b.getWidth(), h = b.getHeight(), rb = b.getRowBytes();
+                ByteBuffer px = ByteBuffer.allocate(rb * h);
+                b.copyPixelsToBuffer(px);                     // ARGB_8888 bellekte R,G,B,A sırasındadır (CameraX çıktısıyla aynı)
+                b.recycle();
+                px.rewind();
+                feed(px, rb, 4, w, h, espRot);
+            } catch (InterruptedException e) {
+                return;
+            } catch (Throwable e) {
+                err = "Algılama hatası: " + e;
+            }
+        }
+    }
+
     private void stopFromError() {
         stopped = true;
         running = false;
@@ -524,17 +604,20 @@ public class UmayService extends LifecycleService {
     private long lastPreview = 0;
 
     private void onFrame(ImageProxy image) throws Exception {
+        ImageProxy.PlaneProxy p = image.getPlanes()[0];
+        feed(p.getBuffer(), p.getRowStride(), p.getPixelStride(), image.getWidth(), image.getHeight(), image.getImageInfo().getRotationDegrees());
+    }
+
+    /** Ortak giriş: telefon kamerası ya da ESP32'den gelen RGBA kare. */
+    private void feed(ByteBuffer buf, final int rs, final int ps, final int w, final int h, final int rot) throws Exception {
         final long now = System.currentTimeMillis();
         if (stopped) return;
         boolean ui = now - previewWant < 1500, prev = ui && now - lastPreview >= 80;
         boolean need = (alerts && !isMuted()) || ui;                    // kimse bakmıyor ve tehdit modu kapalıysa model çalışmaz (pil)
         boolean det = need && !(UmayTts.busy && (!alerts || isMuted())) && detector != null && speaker != null && now - lastFrameAt >= 1000L / fpsLimit && detBusy.compareAndSet(false, true);
         if (!wantSnap && !prev && !det) return;
-        final ImageProxy.PlaneProxy p = image.getPlanes()[0];
-        final int rs = p.getRowStride(), ps = p.getPixelStride(), w = image.getWidth(), h = image.getHeight(), rot = image.getImageInfo().getRotationDegrees();
         byte[] data;
         try {
-            ByteBuffer buf = p.getBuffer();
             int len = buf.remaining();
             if (det) { if (detBuf == null || detBuf.length != len) detBuf = new byte[len]; data = detBuf; } else data = new byte[len];
             buf.get(data);
@@ -1039,6 +1122,7 @@ public class UmayService extends LifecycleService {
         stopShare();
         inst = null;
         try { if (provider != null) provider.unbindAll(); } catch (Exception e) { }
+        try { if (esp != null) esp.close(); } catch (Exception e) { }
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }
         synchronized (clipLock) { stopClipsLocked(); }
         synchronized (detLock) {

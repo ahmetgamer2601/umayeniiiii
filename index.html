@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="UMAY">
-<link rel="stylesheet" href="style.css?v=40">
+<link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
 <main class="app">
@@ -67,6 +67,8 @@
 <dialog id="settings" aria-labelledby="seth">
   <header><h2 id="seth">Ayarlar</h2><button class="ic" id="setx" type="button" aria-label="Ayarları kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
   <div class="set">
+    <label class="f"><span class="t">Görüntü kaynağı</span><select id="src"><option value="phone">Telefonun kamerası</option><option value="esp32">Gözlük kamerası (ESP32, Wi-Fi)</option></select></label>
+    <label class="f" id="espRotRow"><span class="t">Gözlük görüntüsünü döndür</span><select id="espRot"><option value="0">Döndürme</option><option value="90">90° sağa</option><option value="180">180° (ters)</option><option value="270">90° sola</option></select></label>
     <label class="chk">Kamera görüntüsünü göster<input type="checkbox" id="preview"></label>
     <label class="chk">Bulunan nesneleri işaretle<input type="checkbox" id="boxes"></label>
     <label class="chk">Her açılışta kendini tanıtsın<input type="checkbox" id="introAlways"></label>
@@ -98,7 +100,7 @@
 <script src="umay-nlu.js?v=40"></script>
 <script src="ai-config.js"></script>
 <script src="umay-ai.js?v=40"></script>
-<script src="app.js?v=40"></script>
+<script src="app.js?v=41"></script>
 <script src="umay-ui.js?v=40"></script>
 <script src="voice-cmd.js?v=40"></script>
 </body>

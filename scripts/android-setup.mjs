@@ -6,7 +6,8 @@ const perms = [
   'android.permission.CAMERA', 'android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS', 'android.permission.VIBRATE',
   'android.permission.READ_CONTACTS', 'android.permission.CALL_PHONE', 'android.permission.SEND_SMS', 'com.android.alarm.permission.SET_ALARM',
   'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_CAMERA', 'android.permission.POST_NOTIFICATIONS', 'android.permission.WAKE_LOCK',
-  'android.permission.ACCESS_FINE_LOCATION', 'android.permission.ACCESS_COARSE_LOCATION', 'android.permission.FOREGROUND_SERVICE_LOCATION'
+  'android.permission.ACCESS_FINE_LOCATION', 'android.permission.ACCESS_COARSE_LOCATION', 'android.permission.FOREGROUND_SERVICE_LOCATION',
+  'android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE', 'android.permission.CHANGE_NETWORK_STATE', 'android.permission.ACCESS_WIFI_STATE'   // ESP32 kamerası
 ];
 let add = '';
 for (const perm of perms) if (!m.includes(perm)) add += `    <uses-permission android:name="${perm}" />\n`;
@@ -41,7 +42,7 @@ const dir = 'android/app/src/main/java/com/umay/gozluk';
 if (!existsSync(dir)) throw new Error('Java klasörü yok: ' + dir + ' (appId com.umay.gozluk olmalı)');
 copyFileSync('native/UmayNativePlugin.java', dir + '/UmayNativePlugin.java');
 copyFileSync('native/MainActivity.java', dir + '/MainActivity.java');
-for (const f of ['UmayAccessService', 'UmayDepth', 'UmaySos', 'UmayWa', 'UmayNotifService', 'UmayService', 'UmayDetector', 'UmaySpeaker', 'UmayVad', 'UmayNav', 'UmayRoute', 'UmayTts']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
+for (const f of ['UmayAccessService', 'UmayDepth', 'UmaySos', 'UmayWa', 'UmayNotifService', 'UmayService', 'UmayDetector', 'UmaySpeaker', 'UmayVad', 'UmayNav', 'UmayRoute', 'UmayTts', 'UmayMjpeg', 'UmayEspCam']) copyFileSync('native/' + f + '.java', dir + '/' + f + '.java');
 console.log('Yerel eklenti kopyalandı');
 
 // Gradle: ONNX Runtime, CameraX, servis yaşam döngüsü; ONNX Runtime en az Android 7 (API 24) ister

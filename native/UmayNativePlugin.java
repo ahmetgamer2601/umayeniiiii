@@ -401,6 +401,8 @@ public class UmayNativePlugin extends Plugin {
             i.putExtra("fps", call.getInt("fps", 4));
             i.putExtra("rate", (float) call.getDouble("rate", 1.0).doubleValue());
             i.putExtra("vibrate", Boolean.TRUE.equals(call.getBoolean("vibrate", true)));
+            i.putExtra("src", call.getString("src", "phone"));
+            i.putExtra("espRot", call.getInt("espRot", 0));
             ContextCompat.startForegroundService(getContext(), i);
             call.resolve();
         } catch (Exception e) {
