@@ -429,6 +429,7 @@ public class UmayNativePlugin extends Plugin {
         r.put("info", UmayService.info);
         r.put("ms", UmayService.ms);
         r.put("fps", UmayService.fps);
+        r.put("camFps", UmayService.camFps);
         r.put("depth", UmayService.depthInfo);
         r.put("alerts", UmayService.alerts);
         r.put("speaking", UmayService.inst != null && UmayService.inst.speakingNow());
@@ -464,6 +465,54 @@ public class UmayNativePlugin extends Plugin {
         r.put("boxes", UmayService.previewBoxes);
         if (j != null && seq != call.getInt("seq", -1)) r.put("b64", android.util.Base64.encodeToString(j, android.util.Base64.NO_WRAP));
         call.resolve(r);
+    }
+
+    @Override
+    public void load() {
+        final Context app = getContext().getApplicationContext();
+        UmayRoute.opener = new UmayRoute.Opener() {
+            @Override public java.net.HttpURLConnection open(java.net.URL u) throws java.io.IOException { return UmayNet.open(app, u); }
+        };
+    }
+
+    /** Yapay zeka isteği. Telefon gözlüğün internetsiz Wi-Fi'ındayken tarayıcı internete çıkamaz; buradan mobil veriyle gider. */
+    @PluginMethod
+    public void http(final PluginCall call) {
+        final String url = call.getString("url", "");
+        if (!url.startsWith("https://generativelanguage.googleapis.com/") && !url.startsWith("https://api.groq.com/")) { call.reject("izin verilmeyen adres"); return; }
+        final JSObject headers = call.getObject("headers", new JSObject());
+        final String b64 = call.getString("b64", ""), method = call.getString("method", "GET");
+        final int ms = call.getInt("timeout", 15000);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                java.net.HttpURLConnection c = null;
+                try {
+                    c = UmayNet.open(getContext(), new java.net.URL(url));
+                    c.setConnectTimeout(6000);
+                    c.setReadTimeout(ms);
+                    c.setRequestMethod(method);
+                    java.util.Iterator<String> it = headers.keys();
+                    while (it.hasNext()) { String k = it.next(); c.setRequestProperty(k, headers.optString(k)); }
+                    if (!b64.isEmpty()) {
+                        byte[] body = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                        c.setDoOutput(true);
+                        c.setFixedLengthStreamingMode(body.length);
+                        java.io.OutputStream o = c.getOutputStream();
+                        try { o.write(body); } finally { o.close(); }
+                    }
+                    int code = c.getResponseCode();
+                    java.io.InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    if (in != null) { byte[] b = new byte[16384]; int n; while ((n = in.read(b)) > 0) bo.write(b, 0, n); }
+                    JSObject r = new JSObject();
+                    r.put("status", code);
+                    r.put("body", bo.toString("UTF-8"));
+                    call.resolve(r);
+                } catch (Exception e) {
+                    call.reject("internet: " + e.getMessage());
+                } finally { if (c != null) c.disconnect(); }
+            }
+        }).start();
     }
 
     /* ---------- navigasyon ---------- */

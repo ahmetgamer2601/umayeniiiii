@@ -44,8 +44,25 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
   const U = { history: [], last: null };
   Object.defineProperty(U, 'key', { get: () => (root.UMAY_AI && root.UMAY_AI.key) || '' });
   Object.defineProperty(U, 'gkey', { get: () => (root.UMAY_AI && root.UMAY_AI.groq) || '' });
-  Object.defineProperty(U, 'hasGemini', { get: () => !!U.key && navigator.onLine !== false && !(U.disabledUntil && Date.now() < U.disabledUntil) });
-  Object.defineProperty(U, 'available', { get: () => (!!U.key || !!U.gkey) && navigator.onLine !== false && !(U.disabledUntil && Date.now() < U.disabledUntil) });
+  Object.defineProperty(U, 'hasGemini', { get: () => !!U.key && online() && !(U.disabledUntil && Date.now() < U.disabledUntil) });
+  Object.defineProperty(U, 'available', { get: () => (!!U.key || !!U.gkey) && online() && !(U.disabledUntil && Date.now() < U.disabledUntil) });
+
+  /* Gözlük kamerası seçiliyken telefon internetsiz bir Wi-Fi'dadır: istekler yerel köprüden, mobil veriyle gider. */
+  const esp = () => !!(root.UmayApp && UmayApp.esp && UmayApp.esp());
+  function online() { return esp() || navigator.onLine !== false; }
+  async function net(url, o) {
+    o = o || {};
+    const n = root.Capacitor && Capacitor.Plugins && Capacitor.Plugins.UmayNative;
+    try {
+      if (!esp() || !n || !n.http) return await fetch(url, o);
+      const q = new Request(url, { method: o.method || 'GET', headers: o.headers, body: o.body }), a = new Uint8Array(await q.arrayBuffer());
+      let s = ''; for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768));
+      const call = n.http({ url, method: q.method, headers: Object.fromEntries(q.headers), b64: btoa(s), timeout: 15000 });
+      const stop = new Promise((_, no) => { if (o.signal) o.signal.addEventListener('abort', () => no(new Error('zaman aşımı'))); });
+      const r = await Promise.race([call, stop]);
+      return new Response(r.body, { status: r.status });
+    } catch (e) { const x = new Error((e && e.message) || String(e)); x.net = true; throw x; }
+  }
 
   function nowText() {
     const d = new Date();
@@ -58,7 +75,7 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
       const g = { responseMimeType: 'application/json', temperature: opt.temp == null ? 0.4 : opt.temp, maxOutputTokens: opt.tokens || 400 };
       if (opt.schema) g.responseSchema = opt.schema;
       if (opt.think === false) g.thinkingConfig = { thinkingBudget: 0 };
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      const r = await net('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
         method: 'POST', signal: ctl.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': U.key },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: opt.sys + '\n' + nowText() }] }, contents, generationConfig: g })
@@ -85,7 +102,7 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
       contents.forEach((c) => msgs.push({ role: c.role === 'model' ? 'assistant' : 'user', content: c.parts.map((p) => p.text || '').join('\n') }));
       const body = { model, messages: msgs, response_format: { type: 'json_object' }, temperature: opt.temp == null ? 0.3 : opt.temp, max_completion_tokens: Math.max(300, opt.tokens || 400) };
       if (/gpt-oss/.test(model)) body.reasoning_effort = 'low';
-      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + U.gkey }, body: JSON.stringify(body) });
+      const r = await net('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + U.gkey }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { const e = new Error((j.error && j.error.message) || ('Groq HTTP ' + r.status)); e.status = r.status; throw e; }
       const t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
@@ -106,7 +123,7 @@ Bilmediğin ya da emin olmadığın şeyi uydurma; "emin değilim" de. Tıbbi, h
     fd.append('prompt', ('Umay, tehdit modunu aç. En yakın eczaneye gitmek istiyorum. Önümde ne var? Neredeyim? Saat kaç? ' + (names ? 'Ahmet\'i ara, mesaj gönder. İsimler: ' + names : '')).slice(0, 420));
     const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 8000);
     try {
-      const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', signal: ctl.signal, headers: { Authorization: 'Bearer ' + U.gkey }, body: fd });
+      const r = await net('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', signal: ctl.signal, headers: { Authorization: 'Bearer ' + U.gkey }, body: fd });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { const e = new Error((j.error && j.error.message) || ('Groq HTTP ' + r.status)); e.status = r.status; throw e; }
       let t = String(j.text || '').trim();
@@ -239,9 +256,9 @@ Kurallar: Şifre, ödeme, para gönderme, hesap silme gibi işlemleri ASLA yapma
   };
   /* Bağlantıyı önceden ısıt (ilk sorgu gecikmesini azaltır). */
   U.warm = function () {
-    if ((!U.key && !U.gkey) || navigator.onLine === false) return;
-    try { if (U.key) fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': U.key } }).catch(() => {}); } catch (e) {}
-    try { if (U.gkey) fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + U.gkey } }).catch(() => {}); } catch (e) {}
+    if ((!U.key && !U.gkey) || !online()) return;
+    try { if (U.key) net('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': U.key } }).catch(() => {}); } catch (e) {}
+    try { if (U.gkey) net('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + U.gkey } }).catch(() => {}); } catch (e) {}
   };
   U.reset = function () { U.history = []; };
   root.UmayAI = U;

@@ -12,7 +12,7 @@
     "onnxruntime-web": "1.16.3"
   },
   "scripts": {
-    "test": "node test/nlu.test.mjs && node scripts/make-voices.mjs --kontrol",
+    "test": "node test/nlu.test.mjs && node test/esp-net.test.mjs && node scripts/make-voices.mjs --kontrol",
     "sesler": "node scripts/prepare-www.mjs && node scripts/make-voices.mjs"
   }
 }

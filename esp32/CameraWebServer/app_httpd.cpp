@@ -14,6 +14,7 @@
 
 #include "Arduino.h"
 #include "esp_http_server.h"
+#include "lwip/sockets.h"
 #include "esp_timer.h"
 #include "esp_camera.h"
 #include "img_converters.h"
@@ -221,6 +222,10 @@ static esp_err_t stream_handler(httpd_req_t *req) {
   if (!last_frame) {
     last_frame = esp_timer_get_time();
   }
+
+  // Kucuk paketler bekletilmesin (Nagle): akicilik ve gecikme icin
+  int nodelay = 1;
+  setsockopt(httpd_req_to_sockfd(req), IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
   res = httpd_resp_set_type(req, _STREAM_CONTENT_TYPE);
   if (res != ESP_OK) {

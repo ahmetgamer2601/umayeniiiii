@@ -406,7 +406,7 @@
             if (!snap) throw new Error('kare yok');
             return UmayAI.look(c.kind, snap.b64, c.target);
           })());
-        } catch (e) { if (logRec) logRec.aiErr = String((e && e.message) || e); return say('Görüntüyü yorumlayamadım. Tekrar dener misiniz?'); }
+        } catch (e) { if (logRec) logRec.aiErr = String((e && e.message) || e); return say(lookErr(e)); }
         if (logRec) logRec.look = { kind: c.kind, reply: (r.reply || '').slice(0, 120) };
         if (c.kind !== 'read') return say(r.reply || 'Net göremedim.');
         const txt = (r.text || '').trim();
@@ -617,6 +617,16 @@
       if (cur) A().show(cur, 'user');
       if (cur && /^(hayir|tesekkur|sag ol|bu kadar|yeter|kapat|tamam|iptal|hoscakal|gorusuruz|sohbeti bitir)/.test(norm(cur))) { if (/^(tesekkur|sag ol)/.test(norm(cur))) await say('Rica ederim.'); break; }
     }
+  }
+
+  /* Bakma işinin neden olmadığını söyler: kullanıcı neyi düzelteceğini bilsin. */
+  function lookErr(e) {
+    const m = String((e && e.message) || e), s = e && e.status;
+    if (m === 'kare yok') return 'Kameradan görüntü alamadım. Kameranın bağlantısını kontrol edin.';
+    if (s === 401 || s === 403 || /api.?key/i.test(m)) return 'Yapay zeka anahtarı kabul edilmedi.';
+    if (s === 429) return 'Yapay zeka kotası doldu. Biraz sonra tekrar deneyin.';
+    if (e && e.net) return 'İnternete ulaşamadım. Mobil verinin açık olduğunu kontrol edin.';
+    return 'Görüntüyü yorumlayamadım. Tekrar dener misiniz?';
   }
 
   let walkOn = false;

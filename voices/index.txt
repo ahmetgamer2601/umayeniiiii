@@ -730,3 +730,7 @@ Değişiklik için kamerayı kapatıp yeniden açın.|909e15677a.ogg
 Gözlük kamerası yalnızca Android uygulamasında çalışır.|d4667bb6e5.ogg
 Gözlük kamerasına bağlanılamıyor.|4ec12f1922.ogg
 Dikkat, gözlük kamerasının bağlantısı koptu.|e99b2ea088.ogg
+Yapay zeka anahtarı kabul edilmedi.|cb1e48839c.ogg
+Yapay zeka kotası doldu. Biraz sonra tekrar deneyin.|24ae708de3.ogg
+Kameradan görüntü alamadım. Kameranın bağlantısını kontrol edin.|60f4a6fc8b.ogg
+İnternete ulaşamadım. Mobil verinin açık olduğunu kontrol edin.|b17afbac45.ogg

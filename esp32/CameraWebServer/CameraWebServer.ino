@@ -6,6 +6,7 @@
 // Select camera model in board_config.h
 // ===========================
 #include "board_config.h"
+#include "ESP32_OV5640_AF.h"
 
 // ===========================
 // ESP32'nin kendi oluşturacağı Wi-Fi bilgileri
@@ -15,6 +16,18 @@ const char *password = "12345678";
 
 void startCameraServer();
 void setupLedFlash();
+
+// OV5640'in otomatik odagi: yazilimi sensore yuklenir ve surekli odaklama acilir. Lensi sabit modullerde etkisizdir.
+OV5640 odak;
+void odaklamayiBaslat(sensor_t *s) {
+  if (!odak.start(s)) {
+    Serial.println("Odak: sensor OV5640 degil, atlandi");
+    return;
+  }
+  uint8_t a = odak.focusInit();
+  uint8_t b = a == 0 ? odak.autoFocusMode() : 255;
+  Serial.printf("Odak: yukleme %u, surekli odak %u, durum 0x%02x\n", a, b, odak.getFWStatus());
+}
 
 void setup() {
   Serial.begin(115200);
@@ -41,8 +54,8 @@ void setup() {
   config.pin_sccb_scl = SIOC_GPIO_NUM;
   config.pin_pwdn = PWDN_GPIO_NUM;
   config.pin_reset = RESET_GPIO_NUM;
-  config.xclk_freq_hz = 20000000;
-  config.frame_size = FRAMESIZE_UXGA;
+  config.xclk_freq_hz = 24000000;  // OV5640: 20 MHz -> 22 fps, 24 MHz -> 26 fps (olculdu)
+  config.frame_size = FRAMESIZE_SVGA;  // yayin boyutu: bellek gereksiz buyumesin
   config.pixel_format = PIXFORMAT_JPEG;  // for streaming
   //config.pixel_format = PIXFORMAT_RGB565; // for face detection/recognition
   config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
@@ -50,12 +63,12 @@ void setup() {
   config.jpeg_quality = 12;
   config.fb_count = 1;
 
-  // if PSRAM IC present, init with UXGA resolution and higher JPEG quality
+  // if PSRAM IC present, higher JPEG quality and more frame buffers
   //                      for larger pre-allocated frame buffer.
   if (config.pixel_format == PIXFORMAT_JPEG) {
     if (psramFound()) {
       config.jpeg_quality = 10;
-      config.fb_count = 2;
+      config.fb_count = 3;  // 2 iken gonderim sirasinda her ikinci kare kaciyordu (12 fps)
       config.grab_mode = CAMERA_GRAB_LATEST;
     } else {
       // Limit the frame size when PSRAM is not available
@@ -91,7 +104,7 @@ void setup() {
   }
   // drop down frame size for higher initial frame rate
   if (config.pixel_format == PIXFORMAT_JPEG) {
-    s->set_framesize(s, FRAMESIZE_VGA);  // 640x480: UMAY nesne modeli 416 piksel ister, QVGA az kalir
+    s->set_framesize(s, FRAMESIZE_SVGA);  // 800x600: bu sensorde VGA ile ayni hizda, daha net
   }
 
 #if defined(CAMERA_MODEL_M5STACK_WIDE) || defined(CAMERA_MODEL_M5STACK_ESP32CAM)
@@ -107,6 +120,8 @@ void setup() {
 #if defined(LED_GPIO_NUM)
   setupLedFlash();
 #endif
+
+  odaklamayiBaslat(s);
 
   // Kendi Wi-Fi ağını (Access Point) başlat
   WiFi.softAP(ssid, password);

@@ -27,11 +27,15 @@ import java.util.concurrent.TimeUnit;
 final class UmayRoute {
     static final class Place { String name = "", addr = ""; double lat, lon, dist, match; }
 
+    /** Bağlantıyı hangi ağdan açacağımızı Android tarafı belirler (testte doğrudan açılır). */
+    interface Opener { HttpURLConnection open(URL u) throws java.io.IOException; }
+    static volatile Opener opener = new Opener() { @Override public HttpURLConnection open(URL u) throws java.io.IOException { return (HttpURLConnection) u.openConnection(); } };
+
     private static final int MAX = 3 * 1024 * 1024;
 
     static String http(String url, String post, int ms) throws Exception {
         if (!url.startsWith("https://")) throw new Exception("yalnızca https");
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = opener.open(new URL(url));
         try {
             c.setConnectTimeout(Math.min(ms, 5000));
             c.setReadTimeout(ms);

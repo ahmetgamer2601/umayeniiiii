@@ -71,6 +71,7 @@ public class UmayService extends LifecycleService {
     static volatile String info = "";
     static volatile int ms = 0;
     static volatile float fps = 0;
+    static volatile float camFps = 0;                 // gözlük kamerasından gelen kare hızı
     static volatile boolean muted = false;
     /** Tehdit modu: yalnızca açıkken nesne ve engel uyarısı söylenir. */
     static volatile boolean alerts = false;
@@ -523,6 +524,7 @@ public class UmayService extends LifecycleService {
             final UmayEspCam c = new UmayEspCam(this);
             esp = c;
             c.start();
+            UmayNet.warm(this);
             info = "ESP32 bekleniyor";
             camExec.execute(new Runnable() {
                 @Override
@@ -539,7 +541,8 @@ public class UmayService extends LifecycleService {
         boolean up = false, ever = false;
         double last = nowMs(), warnAt = nowMs() - 20000;      // ilk uyarı 10 sn sonra; tehdit modunda 30 sn'de bir
         boolean warned = false;
-        long decodedAt = 0;
+        long decodedAt = 0, cT0 = System.currentTimeMillis();
+        int cN = 0;
         String pending = null;
         while (!stopped) {
             try {
@@ -558,6 +561,7 @@ public class UmayService extends LifecycleService {
                     up = false;
                     warnAt = now;
                     fps = 0;
+                    camFps = 0;
                     previewBoxes = "[]";
                     pending = "Dikkat, gözlük kamerasının bağlantısı koptu.";
                 } else if (!up && now - warnAt > 30000 && (alerts || !warned)) {
@@ -569,8 +573,15 @@ public class UmayService extends LifecycleService {
                 if (pending != null && !isMuted() && !sosPending) { speakInfo(pending); pending = null; }
                 if (j == null) continue;
                 long t = System.currentTimeMillis();
-                boolean need = wantSnap || t - previewWant < 1500 || (alerts && !isMuted());
-                if (!need || (!wantSnap && t - decodedAt < 80)) continue;      // gereksiz kareyi çözme (pil)
+                cN++;
+                if (t - cT0 >= 2000) { camFps = cN * 1000f / (t - cT0); cN = 0; cT0 = t; }
+                boolean ui = t - previewWant < 1500;
+                if (espRot == 0) {                            // ESP32'nin JPEG'i zaten hazır: küçültmeden, yeniden sıkıştırmadan kullan
+                    if (ui) { previewJpeg = j; previewSeq++; }
+                    if (wantSnap) { snapJpeg = j; wantSnap = false; }
+                }
+                boolean det = (ui || (alerts && !isMuted())) && !detBusy.get() && t - lastFrameAt >= 1000L / fpsLimit;
+                if (!wantSnap && !det && !(ui && espRot != 0 && t - decodedAt >= 45)) continue;      // gereksiz kareyi çözme (pil)
                 decodedAt = t;
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inPreferredConfig = Bitmap.Config.ARGB_8888;
@@ -612,7 +623,7 @@ public class UmayService extends LifecycleService {
     private void feed(ByteBuffer buf, final int rs, final int ps, final int w, final int h, final int rot) throws Exception {
         final long now = System.currentTimeMillis();
         if (stopped) return;
-        boolean ui = now - previewWant < 1500, prev = ui && now - lastPreview >= 80;
+        boolean ui = now - previewWant < 1500, prev = ui && !(useEsp && espRot == 0) && now - lastPreview >= (useEsp ? 45 : 80);
         boolean need = (alerts && !isMuted()) || ui;                    // kimse bakmıyor ve tehdit modu kapalıysa model çalışmaz (pil)
         boolean det = need && !(UmayTts.busy && (!alerts || isMuted())) && detector != null && speaker != null && now - lastFrameAt >= 1000L / fpsLimit && detBusy.compareAndSet(false, true);
         if (!wantSnap && !prev && !det) return;
@@ -641,7 +652,7 @@ public class UmayService extends LifecycleService {
         }
         if (prev) {
             lastPreview = now;
-            previewJpeg = small(data, rs, ps, w, h, rot);
+            previewJpeg = small(data, rs, ps, w, h, rot, useEsp ? 640 : 360, useEsp ? 80 : 62);
             previewSeq++;
         }
     }
@@ -685,10 +696,10 @@ public class UmayService extends LifecycleService {
         } catch (Exception e) { previewBoxes = "[]"; }
     }
 
-    /** Dik duran, 360 piksel genişliğinde küçük JPEG. */
-    private byte[] small(byte[] d, int rowStride, int pix, int srcW, int srcH, int rot) {
+    /** Dik duran, en çok maxW piksel genişliğinde küçük JPEG. */
+    private byte[] small(byte[] d, int rowStride, int pix, int srcW, int srcH, int rot, int maxW, int q) {
         boolean swap = (rot % 180) != 0;
-        int W = swap ? srcH : srcW, H = swap ? srcW : srcH, ow = Math.min(360, W), oh = Math.round(H * (float) ow / W);
+        int W = swap ? srcH : srcW, H = swap ? srcW : srcH, ow = Math.min(maxW, W), oh = Math.round(H * (float) ow / W);
         int[] px = new int[ow * oh];
         for (int y = 0; y < oh; y++) {
             int v = Math.min(H - 1, y * H / oh);
@@ -706,7 +717,7 @@ public class UmayService extends LifecycleService {
         }
         Bitmap b = Bitmap.createBitmap(px, ow, oh, Bitmap.Config.ARGB_8888);
         ByteArrayOutputStream bo = new ByteArrayOutputStream(32768);
-        b.compress(Bitmap.CompressFormat.JPEG, 62, bo);
+        b.compress(Bitmap.CompressFormat.JPEG, q, bo);
         b.recycle();
         return bo.toByteArray();
     }
@@ -1123,6 +1134,8 @@ public class UmayService extends LifecycleService {
         inst = null;
         try { if (provider != null) provider.unbindAll(); } catch (Exception e) { }
         try { if (esp != null) esp.close(); } catch (Exception e) { }
+        UmayNet.release(this);
+        camFps = 0;
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }
         synchronized (clipLock) { stopClipsLocked(); }
         synchronized (detLock) {

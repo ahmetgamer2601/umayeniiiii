@@ -267,7 +267,7 @@
         if (st.say && st.say !== lastSay) { lastSay = st.say; if (!(window.UmayCmd && UmayCmd.active)) setSay(st.say, /^(Dikkat|Durun)/.test(st.say), 'umay'); }
         if (st.alerts !== alerts) { alerts = !!st.alerts; emit('alerts', alerts); }
         emit('nav', st.nav || null);
-        el.rateinfo.textContent = st.fps && previewOn ? st.fps.toFixed(1) + ' kare/sn' : '';
+        el.rateinfo.textContent = (st.camFps || st.fps) && previewOn ? (st.camFps || st.fps).toFixed(1) + ' kare/sn' : '';
         el.sMs.textContent = st.ms + ' ms'; el.sFps.textContent = (st.fps || 0).toFixed(1) + ' kare/sn'; el.sEng.textContent = 'yerel ' + (st.info || '') + (st.depth ? ' · ' + st.depth : '');
         if (st.err) { setStatus(st.err, true); hadErr = true; }
         else if (hadErr) { hadErr = false; setStatus(''); }
@@ -289,7 +289,7 @@
         if (f.b64) { seq = f.seq; el.live.src = 'data:image/jpeg;base64,' + f.b64; el.live.hidden = false; el.idle.hidden = true; seen = true; await el.live.decode().catch(() => {}); drawNative(JSON.parse(f.boxes || '[]')); }
         else if (!seen) { el.idle.hidden = false; idleText('Kamera açılıyor…'); }
       } catch (e) {}
-      await new Promise((r) => setTimeout(r, Math.max(16, 90 - (performance.now() - t0))));
+      await new Promise((r) => setTimeout(r, Math.max(8, (S.src === 'esp32' ? 33 : 90) - (performance.now() - t0))));
     }
     previewOn = false; el.live.hidden = true; el.live.removeAttribute('src'); clearOverlay();
   }
@@ -363,6 +363,7 @@
   window.UmayApp = {
     running: () => running,
     rate: () => S.rate,
+    esp: () => S.src === 'esp32',
     show: (t, who) => setSay(t, false, who),
     introAlways: () => !!S.introAlways,
     alertsOn: () => alerts,
